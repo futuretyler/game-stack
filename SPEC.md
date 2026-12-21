@@ -8,6 +8,22 @@ At a fixed step, the same state and input must give the same next state. The gam
 
 Compare a saved lap with its expected checkpoint order and finish time. Change an input that matters. Confirm the comparison catches the difference. Compare game state, since identical physics can produce different pixels on different screens.
 
+## A controller sees only the current decision
+
+The pilot asks for a pace at the start and after each of the seven gates. Between decisions, the pilot uses the same controls as a player. Waiting for a reply costs no race time.
+
+At tick 127 of the example lap, the driver has crossed gate 1. The next gate is 2. Compare the driver's observation with the one reconstructed from the recording. Neither can include the remaining inputs, later splits, or finish time. The developer report still shows the full lap times.
+
+## One decision can affect a run only once
+
+Accept a reply only for the open request and only for an offered action. Send a duplicate after the next gate and a late reply after a restart. Neither can choose the next pace. If the controller fails or misses its deadline, apply the steady pace and report the fallback.
+
+Run the steady pilot without a service. The controls must match the example recording, which finishes at tick 893. Choose the cautious pace only between gates 1 and 2. Gate 1 must stay at tick 127 and gate 2 must move from tick 224 to 247. Replay the new recording with the controller disconnected. Every split and the finish must match the live run.
+
+## A loaded ghost is a rival
+
+Load another driver's lap and race it. The ghost follows its recorded controls. Loading a lap cannot set the player's best time or change the controls in an exported best lap. A corrupt or incompatible file must leave the previous ghost and best lap intact.
+
 ## A finish must be earned
 
 A driver must reach each checkpoint in order before crossing the finish line. Driving back and forth across the line cannot set a record. Pausing must stop the race clock. Restarting must clear the current run without losing the best valid lap.

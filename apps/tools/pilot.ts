@@ -1,5 +1,5 @@
 import { Input } from "../../packages/sim/input.ts";
-import { MAX_TICKS, SUBPIXEL, initialState, step, type SimState } from "../../packages/sim/sim.ts";
+import { MAX_TICKS, SUBPIXEL, TICK_RATE, initialState, step, type SimState } from "../../packages/sim/sim.ts";
 import { TRACK } from "../../packages/sim/track.ts";
 
 // A scripted driver that follows the centerline. It lives outside the simulation,
@@ -7,6 +7,17 @@ import { TRACK } from "../../packages/sim/track.ts";
 
 const LOOKAHEAD = 6;
 const TURN = 1024;
+
+/** Facts available to the driver at one tick, with speed in pixels per second. */
+export const observe = (state: SimState) => ({
+  tick: state.tick,
+  nextGate: state.nextGate,
+  speed: Math.round((state.speed * TICK_RATE) / SUBPIXEL),
+  onTrack: state.onTrack,
+} as const);
+
+/** The live pilot and the replay inspector share this view. */
+export type Telemetry = ReturnType<typeof observe>;
 
 const nearestIndex = (px: number, py: number): number => {
   let best = 0;

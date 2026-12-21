@@ -10,6 +10,7 @@
     "lint": "oxlint --deny-warnings",
     "test": "node --test --test-concurrency=1 tests/*.test.ts",
     "inspect": "node apps/tools/inspect.ts",
+    "agent": "node apps/tools/agent.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
   },
   "dependencies": {

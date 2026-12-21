@@ -41,6 +41,25 @@ test("a bad replay file or argument exits 1 with a typed error", (t) => {
   assert.partialDeepStrictEqual(usage.json, { ok: false, error: { _tag: "UsageError" } });
 });
 
+test("--observe --tick shows only the driver's view at that tick", () => {
+  const { status, json } = inspect("--observe", "--tick", "127");
+  assert.equal(status, 0);
+  // Exact match: any extra field (splits, lap time, position, masks) would be a leak.
+  assert.deepEqual(json, { ok: true, observation: { tick: 127, nextGate: 2, speed: 330, onTrack: true } });
+});
+
+test("--observe needs a tick inside the lap and does not reveal the lap length", () => {
+  const missing = inspect("--observe");
+  assert.equal(missing.status, 1);
+  assert.partialDeepStrictEqual(missing.json, { ok: false, error: { _tag: "UsageError" } });
+  assert.match(JSON.stringify(missing.json), /--observe needs --tick/);
+  const late = inspect("--observe", "--tick", "894");
+  assert.equal(late.status, 1);
+  assert.partialDeepStrictEqual(late.json, { ok: false, error: { _tag: "UsageError" } });
+  assert.match(JSON.stringify(late.json), /tick 894 is not in the lap/);
+  assert.ok(!JSON.stringify(late.json).includes("893"));
+});
+
 test("inspection rejects an absent tick instead of reporting the final state", () => {
   const { status, json } = inspect("--tick", "894");
   assert.equal(status, 1);

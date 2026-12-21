@@ -32,6 +32,10 @@
           <button type="button" id="ghost" aria-pressed="true">Ghost <kbd>G</kbd></button>
           <button type="button" id="mute" aria-pressed="true" hidden>Sound <kbd>M</kbd></button>
           <button type="button" id="export" disabled>Export best</button>
+          <button type="button" id="load-ghost">Load ghost</button>
+          <button type="button" id="clear-ghost" hidden>Clear ghost</button>
+          <p class="note" id="ghost-info" aria-live="polite"></p>
+          <input type="file" id="ghost-file" accept=".json,application/json" hidden />
         </div>
         <p class="keys"><kbd>↑</kbd> gas <kbd>↓</kbd> brake / reverse<br /><kbd>←</kbd> <kbd>→</kbd> steer</p>
         <p class="note" id="note" hidden></p>
