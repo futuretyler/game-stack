@@ -1,0 +1,26 @@
+{
+  "name": "game-stack",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc",
+    "lint": "oxlint --deny-warnings",
+    "test": "node --test --test-concurrency=1 tests/*.test.ts",
+    "inspect": "node apps/tools/inspect.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "effect": "4.2.0",
+    "pixi.js": "8.24.0",
+    "xstate": "5.33.5"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.4"
+  }
+}

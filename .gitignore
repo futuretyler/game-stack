@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+output/
+.playwright-cli/
+.env
+.env.*
+!.env.example
