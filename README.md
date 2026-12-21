@@ -1,122 +1,87 @@
 # Game Stack
 
-Drive a lap in the browser or let an agent set the pace. Race either recording as a ghost and inspect any moment from a terminal. The time trial runs locally without a model or an account.
+Game Stack is a TypeScript template for building browser games. You write the rules once. The browser, tests, and replay tools all use those rules.
 
-## Start a game
+Build for human players, add scripted characters, or let an agent choose a move. Your game decides which actions are legal and what happens next. The template runs locally without a model or account.
 
-1. On GitHub, choose **Use this template** and **Create a new repository**. Clone your new repository.
-2. Use the Node.js version in [`.nvmrc`](.nvmrc). The [package manifest](package.json) pins pnpm. With Node.js 24 and Corepack installed, run `corepack enable pnpm` if you need the pnpm command.
-3. Run the following commands from the root of your copy.
+## Start a project
+
+On GitHub, select **Use this template** and **Create a new repository**. Clone your copy and open its root directory. Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version in [`package.json`](package.json).
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the local address that Vite prints. No keys or cloud account are required.
+Open the address Vite prints. The included time trial shows how the parts fit together.
 
-## Drive a lap
+## Build your first mechanic
 
-Hold ↑ or W to start. Steer with ← and → or A and D. Use ↓ or S to brake and reverse. On a touch screen, use the pedals and arrows. Follow the orange gates from 1 to 7, then cross the finish line within three minutes.
+Start with one action a player can take. Describe what the player should experience in [VISION.md](VISION.md). In [SPEC.md](SPEC.md), write down when the action succeeds, when it fails, and how to tell the difference.
 
-Press P to pause, R to retry, G to show or hide the ghost, and M to toggle sound. By default the ghost drives the example lap until you set a best time. The browser saves your best lap on this device when storage is available. Select **Export best** to keep a copy.
+Choose how time advances. A puzzle can advance one move at a time. An action game can advance at a fixed rate and record the controls at each step. Keep the clock, drawing, and network calls outside the rules.
 
-## Race an agent
+## Adapt the template
 
-Generate a lap with the built-in driver and inspect it.
+The sample game defines its own world, actions, and replay format. Change these together so you can play and inspect the same move.
+
+| Part | How it works | What to change for your game |
+| --- | --- | --- |
+| [Rules](packages/sim/sim.ts) | The same state and action always produce the same next state. | Define the world, [actions](packages/sim/input.ts), and win or loss conditions. |
+| [Browser game](apps/game/main.ts) | [Keyboard and touch input](apps/game/input.ts) become actions. [PixiJS](apps/game/render.ts) draws the result. | Replace the controls, scenes, and [optional sound effects](apps/game/sound-cartridge/). |
+| [Game phases](apps/game/lifecycle.ts) | XState controls when play can start, pause, or end. | Choose the phases and transitions your game needs. |
+| [Replay](packages/replay/replay.ts) | Effect validates recordings before the game uses them. | Define the starting conditions, recorded actions, and format version. |
+| [Inspector](apps/tools/inspect.ts) | A terminal command runs the same rules without a browser. | Report the state and outcomes that matter to your players. |
+
+Give your game its own [package name](package.json) and [page title](apps/game/index.html). If two games share a browser origin, use a different [storage key](apps/game/best-store.ts) for each game to keep their saves separate.
+
+## Let an agent play (optional)
+
+A controller chooses an action for a character. You choose when to ask. An agent can pick a destination while the game handles each step of the walk.
+
+Use [`createDecider`](packages/agent/decide.ts) to give the controller a deadline in milliseconds. For each decision, identify the character (`actor`) and share only what it knows (`observation`). List the legal actions in `choices` and pick one of them as the `fallback`.
+
+```ts
+const decide = createDecider(controller, { timeoutMs })
+const decision = await decide({ actor, observation, choices, fallback })
+```
+
+The controller replies with the request `id` and one `action`. Apply `decision.action` through the game rules. If the reply is late or invalid, `decision.action` holds the safe choice and `decision.fallback` explains why. Otherwise, `decision.fallback` is `null`.
+
+Record the action that took effect so replay works with the controller disconnected.
+
+Start with a local function. To connect an external agent, [`lineController`](packages/agent/lines.ts) exchanges one JSON message per line over standard input and output. Keep model calls and credentials in the external process.
+
+## Check your changes
+
+Save a short run in [`scenarios/`](scenarios/). Write a [test](tests/replay.test.ts) that checks the result after replay. Change one input and confirm the test catches the difference.
+
+Run `pnpm check` for type checks, lint, tests, and a production build. Then run `pnpm exec vite preview` and play the build to check how the controls feel.
+
+Follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md) to compare recordings before and after a change. [AGENTS.md](AGENTS.md) gives coding agents the same workflow.
+
+<details>
+<summary>Try the included time trial</summary>
+
+Hold ↑ or W to start. Steer with ← and → or A and D. Brake or reverse with ↓ or S. On touch screens, use the arrows and pedals. Pass all seven gates in order and cross the finish within three minutes.
+
+Use P to pause, R to retry, G to show or hide the ghost, and M to toggle sound. **Export best** saves your fastest lap to a file.
+
+In a second terminal, compare the full report with the driver's view at the first gate.
 
 ```sh
-pnpm agent > rival.json
-pnpm inspect rival.json
-pnpm inspect rival.json --observe --tick 127
+pnpm inspect --tick 127
+pnpm inspect --observe --tick 127
 ```
 
-The steady driver matches the bundled ghost at 893 ticks (14.883 seconds). Before a race or after the finish, select **Load ghost** and choose `rival.json`. Your splits now compare against that lap. It cannot set your best time. **Clear ghost** restores your usual opponent.
+The driver sees the current step, speed, track status, and next gate. Only the full report shows later checkpoint times.
 
-## Write a controller
+`pnpm agent > rival.json` reproduces the [reference lap](scenarios/apex-01-lap.json) with a scripted driver. To change its pace, adapt the [controller example](tests/agent.test.ts) or connect a process with `pnpm agent --stdio`.
 
-A controller chooses a pace at the start and after each gate. The local pilot steers and brakes until the next decision. The recording saves those controls, so the ghost can race without the controller.
+Run `pnpm agent --help` for the message format. In `--stdio` mode, save only the final output line as the replay after a successful exit.
 
-Try braking earlier between gates 1 and 2. Run this example from the project root.
+Before a race or after the finish, select **Load ghost** to race a recording. It leaves your personal best intact. **Clear ghost** restores your usual opponent.
 
-```sh
-node --input-type=module > cautious.json <<'JS'
-import { driveLap } from "./apps/tools/agent-lap.ts"
-import { makeReplay, toReplayJson } from "./packages/replay/replay.ts"
+</details>
 
-const choose = ({ id, observation }) => ({
-  id,
-  action: observation.nextGate === 2 ? "cautious" : "steady"
-})
-const lap = await driveLap(choose, { timeoutMs: 1000 })
-process.stdout.write(toReplayJson(makeReplay(lap.masks)))
-JS
-pnpm inspect cautious.json
-```
-
-Gate 1 stays at tick 127. Gate 2 moves from tick 224 to 247. The lap finishes at tick 917. Switch `cautious` to `push` to try braking later.
-
-### Connect an external agent
-
-Start `pnpm agent --stdio` from your controller. Read one line of JSON from standard output at a time. Each request gives the actor, the legal choices and the current observation. Speed is in pixels per second. Gate 0 means the finish line.
-
-```json
-{"id":"example:2","actor":"driver","choices":["steady","cautious","push"],"observation":{"tick":127,"nextGate":2,"speed":330,"onTrack":true}}
-```
-
-Write one reply line to standard input. Copy the exact request ID and choose one of the offered actions.
-
-```json
-{"id":"example:2","action":"cautious"}
-```
-
-The game clock stops while the controller decides. The default deadline is five seconds per choice. Use `--timeout-ms 15000` to allow 15 seconds. The first reply with the current ID counts. If its action is invalid or the deadline passes, the pilot uses `steady`. A late reply cannot answer the next request.
-
-Save only the final output line as your replay. It contains the controls, with no request ID. Read the decisions and fallback reasons on standard error. Keep model calls and credentials in the external process. A controller running inside the game must yield control for a timer to interrupt its wait.
-
-## Inspect a lap
-
-Run the [recorded lap](scenarios/apex-01-lap.json) without a browser.
-
-```sh
-pnpm inspect
-pnpm inspect scenarios/apex-01-lap.json --tick 127
-```
-
-The first command reports the lap time and checkpoint times. The second shows the car just as it passes the first checkpoint. The next gate is 2. A tick is one simulation step, or 1/60 of a second.
-
-The full report includes later splits even when you select an earlier tick. Use `--observe` with `--tick` to see only the driver's view at that moment.
-
-To inspect your own run, export your best lap in the game and pass the downloaded file to `pnpm inspect`. The tool recomputes the finish from the controls you used. It rejects incomplete laps and recordings for a different track or simulation version.
-
-## Where the rules live
-
-| To change | Start here |
-| --- | --- |
-| Acceleration, steering, and scoring | [Simulation step](packages/sim/sim.ts) |
-| Circuit shape, starting position, and timing lines | [Track](packages/sim/track.ts) |
-| Controls recorded at each tick | [Input values](packages/sim/input.ts) |
-| Controller requests, reply checks and deadlines | [Decision function](packages/agent/decide.ts) |
-| What the driver sees | [Pilot observation](apps/tools/pilot.ts) |
-| When the driver can act and how its choices affect a lap | [Time trial controller](apps/tools/agent-lap.ts) |
-| External controller protocol | [Command-line runner](apps/tools/agent.ts) |
-| Accepted recordings and version checks | [Replay format](packages/replay/replay.ts) |
-| Pause, resume, finish, and retry | [Race states](apps/game/lifecycle.ts) |
-| Saved best lap | [Browser storage](apps/game/best-store.ts) |
-| Command-line output | [Inspector](apps/tools/inspect.ts) |
-
-## Make it yours
-
-1. Replace [the vision](VISION.md) with the experience you want a player to have. Pick one action that makes the game worth playing.
-2. Give that action a rule and a failure case in [the spec](SPEC.md). Save an input sequence that exercises it.
-3. Change the game and the inspector together. Use [Change a mechanic](.agents/skills/change-mechanic/SKILL.md) to compare results.
-4. Remove the racing example as you replace its behavior. Rename the package, page title, and storage key before starting another game on the same browser origin.
-5. Run `pnpm check` for types, lint, tests, and a production build. Run `pnpm exec vite preview` to play the build in `dist/`.
-
-For a game with several characters, call `createDecider` with a controller and a deadline. At each turn, pass the actor, its legal choices, a legal fallback and an observation built from plain data. For example, a card player can see their own hand and the cards on the table. If passing is legal, it can be the fallback. Apply the returned action through the game rules and record it for replay.
-
-To try a game without sound, remove [the sound folder](apps/game/sound-cartridge/) and run `pnpm check`. Play the build and confirm the sound button is gone. Your replay should still give the same time and checkpoint results.
-
-When you change the driving rules, inspect the new behavior before replacing the example lap. Run `node apps/tools/record-lap.ts` to drive the course again with the scripted driver. Review the new times against [the expected splits](tests/inspect.test.ts).
-
-[Agent instructions](AGENTS.md) explain what to check before handing off a change. The template borrows its design principles from [Rat Stack](https://ratstack.sh/).
+Game Stack draws on [Rat Stack](https://ratstack.sh/).
