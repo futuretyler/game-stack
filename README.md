@@ -1,102 +1,52 @@
 # Game Stack
 
-Game Stack is a TypeScript template for building browser games. You write the rules once. The browser, tests, and replay tools all use those rules.
+Game Stack is a TypeScript engine for deterministic simulation and replay. Your application supplies the state, the actions, and the rule that applies one action. The engine can reconstruct the state after any number of recorded actions. It has no runtime dependencies.
 
-Build for human players, add scripted characters, or let an agent choose a move. Your game decides which actions are legal and what happens next. The template runs locally without a model or account.
+## Build
 
-## Start a project
-
-On GitHub, select **Use this template** and **Create a new repository**. Clone your copy and open its root directory. Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version in [`package.json`](package.json).
+Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version in [`package.json`](package.json).
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm check
 ```
 
-Open the address Vite prints. The included time trial shows how the parts fit together.
+`pnpm check` runs the type checker, linter, tests, and build. To rebuild just the JavaScript and type declarations in `dist/`, run `pnpm build`.
 
-## Build your first mechanic
+## Apply actions and replay them
 
-Start with one action a player can take. Describe what the player should experience in [VISION.md](VISION.md). In [SPEC.md](SPEC.md), write down when the action succeeds, when it fails, and how to tell the difference.
-
-Choose how time advances. A puzzle can advance one move at a time. An action game can advance at a fixed rate and record the controls at each step. Keep the clock, drawing, and network calls outside the rules.
-
-## Adapt the template
-
-The sample game defines its own world, actions, and replay format. Change these together so you can play and inspect the same move.
-
-| Part | How it works | What to change for your game |
-| --- | --- | --- |
-| [Rules](packages/sim/sim.ts) | The same state and action always produce the same next state. | Define the world, [actions](packages/sim/input.ts), and win or loss conditions. |
-| [Browser game](apps/game/main.ts) | [Keyboard and touch input](apps/game/input.ts) become actions. [PixiJS](apps/game/render.ts) draws the result. | Replace the controls, scenes, and [optional sound effects](apps/game/sound-cartridge/). |
-| [Game phases](apps/game/lifecycle.ts) | XState controls when play can start, pause, or end. | Choose the phases and transitions your game needs. |
-| [Replay](packages/replay/replay.ts) | Effect validates recordings before the game uses them. | Define the starting conditions, recorded actions, and format version. |
-| [Inspector](apps/tools/inspect.ts) | A terminal command runs the same rules without a browser. | Report the state and outcomes that matter to your players. |
-
-Give your game its own [package name](package.json) and [page title](apps/game/index.html). If two games share a browser origin, use a different [storage key](apps/game/best-store.ts) for each game to keep their saves separate.
-
-## Choose a renderer
-
-The game builds a [frame](apps/game/frame.ts) with only the values needed to draw the scene. A [renderer](apps/game/renderer.ts) attaches to a page element and draws each frame. The game owns the clock and advances the rules.
-
-The sample selects [PixiJS](apps/game/render.ts) with one import in [the browser entry point](apps/game/main.ts). To use Rive, write an adapter that loads your artwork and maps frame values to animation inputs. Select that adapter at the same import. The template includes no Rive runtime or artwork.
-
-## Let an agent play (optional)
-
-A controller chooses an action for a character. You choose when to ask. An agent can pick a destination while the game handles each step of the walk.
-
-Choose where decisions run at the start of a game. Your game supplies the setting and the functions that implement [`Controller`](packages/agent/decide.ts).
-
-- **Local** runs a script or calls a model on the player's device. Start here to keep play offline.
-- **Cloud** sends the request to your game server. Keep provider credentials on the server. Pass the controller's `signal` to `fetch` so a timeout or cancellation stops the request.
-
-Create an `AbortController` for each attempt and set a deadline in milliseconds. For each decision, identify the character (`actor`) and share only what it knows (`observation`). List the legal actions in `choices` and pick one of them as the `fallback`.
+Use the same [`Step`](packages/sim/sim.ts) function for live updates and replay. A step takes the current state and one action and returns the next state. It must leave both inputs unchanged.
 
 ```ts
-const controller = useCloud ? serverController : localController
-const attempt = new AbortController()
-const decide = createDecider(controller, { timeoutMs, signal: attempt.signal })
+import { simulate, type Step } from "game-stack"
 
-const decision = await decide({ actor, observation, choices, fallback })
-if (!attempt.signal.aborted) applyAction(decision.action)
+const step: Step<number, number> = (state, delta) => state + delta
+const initial = 10
+const actions = [3, -2, 5]
+
+const next = step(initial, 3)                          // 13
+const checkpoint = simulate(step, initial, actions, 2) // 11
+const final = simulate(step, initial, actions)         // 16
 ```
 
-The controller replies with the request `id` and one `action`. If the reply is late or invalid, `decision.action` holds the safe choice and `decision.fallback` explains why. The game stays with the selected controller.
+The fourth argument counts actions. Zero returns the initial state. Omit it to apply the whole sequence. Use an integer between zero and the sequence length. An invalid count throws `RangeError` before the first step. A missing array element throws `TypeError` when replay reaches it.
 
-Call `attempt.abort()` before restarting. The guard discards the old result, including any fallback. If play continues while the controller thinks, check that the move is still legal. Record only the action that took effect so replay works with the controller disconnected.
+Your application decides when to call `step`. For turn-based play, apply one accepted move at a time. For real-time play, record the input at each fixed interval, including intervals with no input. If chance affects a result, store the seed in the state or record the outcome in the action.
 
-An external process can handle either option. [`lineController`](packages/agent/lines.ts) exchanges one JSON message per line over standard input and output. To use T3 Code, supply a process that sends each request to a thread and returns its matching reply. The template includes a scripted controller and the message format. You supply any model, server, or T3 integration.
+Record the starting state and the actions that took effect. Validate external recordings against your rules and format version before replay. A recording can stop at any point. Your application decides what counts as a completed run.
 
-## Check your changes
+## Optional interfaces
 
-Save a short run in [`scenarios/`](scenarios/). Write a [test](tests/replay.test.ts) that checks the result after replay. Change one input and confirm the test catches the difference.
+Import only what your application uses. The simulation runs without any of these modules.
 
-Run `pnpm check` for type checks, lint, tests, and a production build. Then run `pnpm exec vite preview` and play the build to check how the controls feel.
+| Import | Purpose |
+| --- | --- |
+| [`game-stack/agent`](packages/agent/decide.ts) | Ask a `Controller` to choose a named action. `createDecider` checks the reply and applies a deadline. |
+| [`game-stack/agent/lines`](packages/agent/lines.ts) | Exchange one JSON message per line with an external process over Node.js streams. |
+| [`game-stack/renderer`](packages/render/renderer.ts) | Define a `Renderer<View>` or a `RendererFactory<View, Host>` with your own view and display types. |
 
-Follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md) to compare recordings before and after a change. [AGENTS.md](AGENTS.md) gives coding agents the same workflow.
+A controller can run locally or call your server. Give it only the actor's observation, legal choices, and request ID. Choose a fallback from those choices. When a reply fails, record the action that took effect. Discard pending results on restart. Keep credentials on the server.
 
-<details>
-<summary>Try the included time trial</summary>
+Give the renderer a separate view of the state. Drawing a frame must never advance the simulation.
 
-Hold ↑ or W to start. Steer with ← and → or A and D. Brake or reverse with ↓ or S. On touch screens, use the arrows and pedals. Pass all seven gates in order and cross the finish within three minutes.
-
-Use P to pause, R to retry, G to show or hide the ghost, and M to toggle sound. **Export best** saves your fastest lap to a file.
-
-In a second terminal, compare the full report with the driver's view at the first gate.
-
-```sh
-pnpm inspect --tick 127
-pnpm inspect --observe --tick 127
-```
-
-The driver sees the current step, speed, track status, and next gate. Only the full report shows later checkpoint times.
-
-`pnpm agent > rival.json` reproduces the [reference lap](scenarios/apex-01-lap.json) with a scripted driver. To change its pace, adapt the [controller example](tests/agent.test.ts) or connect a process with `pnpm agent --stdio`.
-
-Run `pnpm agent --help` for the message format. In `--stdio` mode, save only the final output line as the replay after a successful exit.
-
-Before a race or after the finish, select **Load ghost** to race a recording. It leaves your personal best intact. **Clear ghost** restores your usual opponent.
-
-</details>
-
-Game Stack draws on [Rat Stack](https://ratstack.sh/).
+See the [engine vision](VISION.md), [behavior checks](SPEC.md), and [contribution guide](AGENTS.md).

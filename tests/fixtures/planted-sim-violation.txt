@@ -1,11 +1,11 @@
-import { Application } from "pixi.js";
+import { draw } from "some-renderer";
 import { readFileSync } from "node:fs";
-import { pilotMask } from "../../apps/tools/pilot.ts";
+import { helper } from "../outside/helper.ts";
 
-export const step = (state: { tick: number }) => {
+export const step = (state: number, action: number) => {
   const now = Date.now();
-  const jitter = Math.random();
-  const frame = performance.now();
-  setTimeout(() => window.localStorage.setItem("x", String(now + jitter + frame)), 0);
-  return { tick: state.tick + 1 };
+  const noise = Math.random();
+  const mark = performance.now();
+  setTimeout(() => window.localStorage.setItem("x", String(now + noise + mark)), 0);
+  return state + action;
 };

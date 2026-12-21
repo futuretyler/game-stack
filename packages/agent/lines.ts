@@ -10,9 +10,10 @@ export type Ignored = "oversize" | "not-json" | "other-id" | "idle";
 type Open = Readonly<{ id: string; settle: (reply: unknown) => void }>;
 
 /**
- * A controller at the end of a pipe: each request goes out as one JSON line, and the reply is the first
- * input line with the same `id`. Every other line (late, duplicate, foreign, or between requests) is
- * dropped as it arrives, so it cannot answer a later request. When the input closes, waits fail at once.
+ * Send each request as one JSON line. Only the first line with the open request ID can answer it.
+ * Closing the input releases the current wait and makes later requests unavailable.
+ * @template O The observation to serialize.
+ * @template A The action names the caller accepts.
  */
 export const lineController = <O, A extends string>(
   input: Readable,
@@ -22,7 +23,7 @@ export const lineController = <O, A extends string>(
   let open: Open | null = null;
   let partial = "";
   let dropping = false;
-  let ended = false;
+  let ended = input.destroyed || input.readableEnded;
 
   const onLine = (line: string) => {
     if (open === null) return onIgnored("idle");
@@ -56,7 +57,7 @@ export const lineController = <O, A extends string>(
     open?.settle(undefined);
   };
   input.setEncoding("utf8");
-  input.on("data", onData).on("end", onEnd).on("error", onEnd);
+  input.on("data", onData).on("end", onEnd).on("close", onEnd).on("error", onEnd);
 
   const controller: Controller<O, A> = (request, { signal }) =>
     new Promise<unknown>((resolve) => {
@@ -75,7 +76,7 @@ export const lineController = <O, A extends string>(
   /** Stop reading so an input left open cannot keep the process alive. */
   const close = () => {
     onEnd();
-    input.off("data", onData).off("end", onEnd).off("error", onEnd);
+    input.off("data", onData).off("end", onEnd).off("close", onEnd).off("error", onEnd);
     input.destroy();
   };
 

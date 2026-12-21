@@ -1,17 +1,17 @@
 # Working on Game Stack
 
-Read [the game vision](VISION.md) and [the behavior checks](SPEC.md) before changing a rule. Keep this file specific to the game in this repository.
+Read the [vision](VISION.md) and [behavior checks](SPEC.md) before changing the engine.
 
-## Make a change
+## Keep the simulation portable
 
-- Use the Node version in `.nvmrc` and the pnpm version in `package.json`. Install with `pnpm install --frozen-lockfile`.
-- Start the game with `pnpm dev`. Run `pnpm inspect` for the recorded example.
-- For a gameplay change, follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md).
-- Keep clocks, rendering, storage, and browser input outside the simulation. Pass an action into the same simulation step used by replay.
-- Give controllers only the observations and choices their character can use. Keep provider calls outside the simulation. Record the actions that took effect so replay works without the controller.
-- Parse files and saved data at the boundary. A corrupt recording must never prevent a new game.
-- Before adding a shared package, identify the second caller or the failure it isolates.
+- Keep application rules, assets, and file formats outside the engine. Use neutral data in tests.
+- Use the same pure step for live updates and replay. Pass in everything that affects the result.
+- Keep clocks, storage, rendering, and controller calls outside [the simulation](packages/sim/sim.ts).
+- Validate external data where it enters the application. Give controllers only the observations and actions available to their actor.
+- Keep optional interfaces in separate package entry points. A simulation consumer must need no browser or Node.js types.
 
-## Check the result
+## Check a change
 
-Run `pnpm check`. For controller changes, compare a live observation with the same moment in replay and test a missing reply. For player-facing changes, also play the built game with the affected controls. Report the input, the observed result, and what still needs a human decision. A passing replay cannot tell you whether steering feels right.
+Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version in [`package.json`](package.json). Run `pnpm install --frozen-lockfile`, then `pnpm check`.
+
+For a change to state transitions or replay, follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md). When changing a public export, import it from the built package and check the result. When removing a feature, check that remaining behavior still works and that the removed behavior is absent.

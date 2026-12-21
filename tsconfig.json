@@ -2,8 +2,8 @@
   "compilerOptions": {
     "target": "esnext",
     "module": "nodenext",
-    "lib": ["esnext", "dom"],
-    "types": ["node", "vite/client"],
+    "lib": ["esnext"],
+    "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["apps", "packages", "tests", "vite.config.ts"]
+  "include": ["packages", "tests"]
 }
