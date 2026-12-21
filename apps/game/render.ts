@@ -1,6 +1,7 @@
 import { Application, Container, Graphics, Text } from "pixi.js";
-import { SUBPIXEL, type SimState } from "../../packages/sim/sim.ts";
 import { TRACK, type Point } from "../../packages/sim/track.ts";
+import type { Frame, Pose } from "./frame.ts";
+import type { RendererFactory } from "./renderer.ts";
 
 const C = {
   paper: 0xf2ede2,
@@ -238,31 +239,16 @@ const drawCar = (ghost: boolean): Container => {
   return car;
 };
 
-export type Frame = Readonly<{
-  car: SimState;
-  carBefore: SimState;
-  ghost: SimState | null;
-  ghostBefore: SimState | null;
-  /** 0..1 between the last two ticks. */
-  blend: number;
-  /** Zoom in on the car when the full circuit would be too small to drive. */
-  follow: boolean;
-}>;
-
-const lerpAngle = (a: number, b: number, t: number): number => {
-  const d = ((((b - a) % 1024) + 1536) % 1024) - 512;
-  return ((a + d * t) * Math.PI * 2) / 1024;
+const place = (sprite: Container, pose: Pose) => {
+  sprite.position.set(pose.x, pose.y);
+  sprite.rotation = pose.angle;
 };
 
-const place = (sprite: Container, before: SimState, now: SimState, t: number) => {
-  sprite.position.set(
-    (before.x + (now.x - before.x) * t) / SUBPIXEL,
-    (before.y + (now.y - before.y) * t) / SUBPIXEL,
-  );
-  sprite.rotation = lerpAngle(before.heading, now.heading, t);
-};
+/** True when the whole circuit would draw the car too small to steer comfortably. */
+const needsFollow = (width: number, height: number): boolean => Math.min(width / TRACK.world.width, height / TRACK.world.height) < 0.5;
 
-export const createRenderer = async (host: HTMLElement) => {
+/** Mount the PixiJS scene. The game loop supplies each frame. */
+export const createRenderer: RendererFactory<Frame> = async (host) => {
   const app = new Application();
   await app.init({ resizeTo: host, antialias: true, backgroundColor: C.paper, autoDensity: true, resolution: Math.min(window.devicePixelRatio, 2) });
   host.appendChild(app.canvas);
@@ -309,24 +295,25 @@ export const createRenderer = async (host: HTMLElement) => {
   let cy = TRACK.world.height / 2;
 
   return {
-    draw: (frame: Frame) => {
-      if (frame.car.nextGate !== shownGate) drawGates(frame.car.nextGate);
-      place(car, frame.carBefore, frame.car, frame.blend);
-      ghost.visible = frame.ghost !== null && frame.ghostBefore !== null;
-      if (frame.ghost !== null && frame.ghostBefore !== null) place(ghost, frame.ghostBefore, frame.ghost, frame.blend);
+    draw: (frame) => {
+      if (frame.nextGate !== shownGate) drawGates(frame.nextGate);
+      place(car, frame.car);
+      ghost.visible = frame.ghost !== null;
+      if (frame.ghost !== null) place(ghost, frame.ghost);
 
-      const gate = TRACK.gates[frame.car.nextGate];
+      const gate = TRACK.gates[frame.nextGate];
       const target = gate === undefined ? car.position : at(gate.pathIndex);
       const dx = target.x - car.x;
       const dy = target.y - car.y;
       const far = Math.hypot(dx, dy);
-      pointer.visible = !frame.car.onTrack || far > 320;
+      pointer.visible = !frame.onTrack || far > 320;
       if (pointer.visible && far > 0) pointer.position.set(car.x + (dx / far) * 30, car.y + (dy / far) * 30);
       pointer.rotation = Math.atan2(dy, dx);
 
       const { width, height } = app.screen;
       const fit = Math.min(width / (TRACK.world.width + 40), height / (TRACK.world.height + 40));
-      const wanted = frame.follow ? Math.max(fit, 0.62) : fit;
+      const follow = needsFollow(width, height) && (frame.phase === "racing" || frame.phase === "paused");
+      const wanted = follow ? Math.max(fit, 0.62) : fit;
       zoom = zoom === 0 ? wanted : zoom + (wanted - zoom) * 0.08;
       const focusX = zoom > fit * 1.01 ? car.x : TRACK.world.width / 2;
       const focusY = zoom > fit * 1.01 ? car.y : TRACK.world.height / 2;
@@ -340,7 +327,5 @@ export const createRenderer = async (host: HTMLElement) => {
       world.scale.set(zoom);
       world.position.set(width / 2 - vx * zoom, height / 2 - vy * zoom);
     },
-    /** True when the whole circuit would draw the car too small to steer comfortably. */
-    needsFollow: (): boolean => Math.min(app.screen.width / TRACK.world.width, app.screen.height / TRACK.world.height) < 0.5,
   };
 };

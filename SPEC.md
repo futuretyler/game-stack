@@ -1,43 +1,45 @@
 # Game Stack behavior
 
-These checks apply to the included time trial. When you change the game, replace each example with a failure that matters to its players.
+Use these checks when you adapt the template. For each mechanic, name the starting state, the action, the expected result, and a case where the action must fail. Keep a short recording that exercises the rule.
 
-## One action has one meaning
+## The same move gives the same result
 
-At a fixed step, the same state and input must give the same next state. The game, the ghost, and the inspection tool use the same rule. A recording belongs to a specific track and simulation version.
+Start from the same state and apply the same actions in the browser and in a test without a browser. Compare the state at a meaningful decision and at the end. Change one input that matters. The check must catch the first difference even if both runs end the same way.
 
-Compare a saved lap with its expected checkpoint order and finish time. Change an input that matters. Confirm the comparison catches the difference. Compare game state, since identical physics can produce different pixels on different screens.
+Define when the game advances, whether by turns or by fixed steps. If chance affects play, preserve enough information to reproduce the outcome. Keep clocks, browser input, and service calls outside the rules.
 
-## A controller sees only the current decision
+## The game enforces its own rules
 
-The pilot asks for a pace at the start and after each of the seven gates. Between decisions, the pilot uses the same controls as a player. Waiting for a reply costs no race time.
+Try an action before its requirements are met. It must not grant a reward or end the game early. Meet the requirements and try again. Confirm the effect happens once.
 
-At tick 127 of the example lap, the driver has crossed gate 1. The next gate is 2. Compare the driver's observation with the one reconstructed from the recording. Neither can include the remaining inputs, later splits, or finish time. The developer report still shows the full lap times.
+If the game supports pause, confirm that pausing stops play and resuming does not skip ahead. Restarting clears the current attempt and pending decisions while preserving valid progress.
 
-## One decision can affect a run only once
+## Changing the renderer preserves play
 
-Accept a reply only for the open request and only for an offered action. Send a duplicate after the next gate and a late reply after a restart. Neither can choose the next pace. If the controller fails or misses its deadline, apply the steady pace and report the fallback.
+Give the renderer a read-only view of what to draw. Run the same actions with the usual renderer, a substitute, and no display. Drawing a frame twice or skipping a draw must leave the game state and recorded actions unchanged.
 
-Run the steady pilot without a service. The controls must match the example recording, which finishes at tick 893. Choose the cautious pace only between gates 1 and 2. Gate 1 must stay at tick 127 and gate 2 must move from tick 224 to 247. Replay the new recording with the controller disconnected. Every split and the finish must match the live run.
+Check the visible result separately. Resize the display, try the supported controls, and confirm that a player can still see the effect of each action. Compare game outcomes across renderers even when the images differ.
 
-## A loaded ghost is a rival
+## Controllers act on current information
 
-Load another driver's lap and race it. The ghost follows its recorded controls. Loading a lap cannot set the player's best time or change the controls in an exported best lap. A corrupt or incompatible file must leave the previous ghost and best lap intact.
+For games with controllers, choose a moment when a character needs to act. Compare the observation sent during play with the one reconstructed at that point in replay. Neither may contain private facts belonging to another character, future actions, or later results.
 
-## A finish must be earned
+Offer only legal choices and select a fallback from that list. Apply at most one reply for the open request. Try a duplicate, a late reply after a restart, and an action outside the list. None may take effect. If the controller fails or misses its deadline, use the fallback and report why.
 
-A driver must reach each checkpoint in order before crossing the finish line. Driving back and forth across the line cannot set a record. Pausing must stop the race clock. Restarting must clear the current run without losing the best valid lap.
+If the game offers local and cloud play, run the same moves with both. Confirm that local play sends no observations off the device. Have the server return the same choices as the local controller and compare the outcomes. Disconnect the server and check that the game uses the fallback action without switching providers.
 
-## Saved data can fail
+Define whether play continues during a decision. Record the action that took effect and when it took effect. Disconnect the controller and replay the recording. Check both the intermediate state and the final outcome.
 
-A missing, invalid, or incompatible recording cannot count as a completed lap. A player can start a fresh run even when storage is unavailable. Derive the result by replaying the inputs. Never trust a claimed finish time from a file.
+## Recordings and saves can fail
 
-## Optional features must come out cleanly
+Check the format version and game data before using a recording. Derive the result from the recorded actions. Reject corrupt, incompatible, or incomplete data without overwriting valid progress. Loading another player's recording cannot grant the current player its rewards.
 
-When removing a feature, test two things. The rest of the game must still work. The removed feature must no longer be available or produce effects.
+Start a new game with storage unavailable. Play must still work. If progress cannot be saved, tell the player.
 
-For sound, build without the audio code. Complete a lap and compare its result with the original. Check that the sound control and audio activity are gone. Muting a running copy tests a different behavior.
+## Optional features can be removed
 
-## Evidence has limits
+Build without an optional feature. Confirm that its controls and effects disappear and that the same recorded actions still give the same result. For example, remove sound and check that the build starts no audio and shows no sound control.
 
-Record the build, inputs, and observed result for each claim. Pair a working example with a known failure when adding a guard. A skipped check leaves the claim open. A passing simulation says nothing about keyboard focus, touch targets, audio playback, or the way steering feels. Check those in the game.
+## What the checks prove
+
+Record the build, inputs, and observed results. Pair a successful case with a failure that the check can catch. Verify keyboard focus, touch targets, animation, and sound in the running game. Use playtesting to judge how the game feels.

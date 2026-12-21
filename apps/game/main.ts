@@ -7,6 +7,7 @@ import { formatDelta, formatTicks } from "../../packages/sim/time.ts";
 import { TRACK } from "../../packages/sim/track.ts";
 import referenceLapText from "../../scenarios/apex-01-lap.json?raw";
 import { loadBest, openBrowserStore, saveBest } from "./best-store.ts";
+import { raceFrame } from "./frame.ts";
 import { createInput } from "./input.ts";
 import { raceMachine } from "./lifecycle.ts";
 import { createRenderer } from "./render.ts";
@@ -298,14 +299,14 @@ const frame = (now: number) => {
   sound.engine(moving ? Math.max(0, run.now.speed) / TOP_SPEED : -1);
 
   const showGhost = ghostOn && ghostLap() !== null;
-  renderer.draw({
-    car: run.now,
-    carBefore: run.before,
-    ghost: showGhost ? run.ghostNow : null,
-    ghostBefore: showGhost ? run.ghostBefore : null,
-    blend: moving ? Math.min(1, accumulator / TICK_MS) : 1,
-    follow: renderer.needsFollow() && !phase.matches("ready") && !phase.matches("finished"),
-  });
+  renderer.draw(
+    raceFrame(
+      { before: run.before, now: run.now },
+      showGhost ? { before: run.ghostBefore, now: run.ghostNow } : null,
+      moving ? Math.min(1, accumulator / TICK_MS) : 1,
+      phase.value,
+    ),
+  );
   requestAnimationFrame(frame);
 };
 

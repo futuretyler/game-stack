@@ -1,20 +1,21 @@
-# Game Stack
+# Game Stack vision
 
-A player races an agent's recorded lap and passes its ghost at the second bend. At the first gate, the agent chose to brake early. Open the recording at that gate to see what the driver knew. Race the same ghost tomorrow, even if the agent is offline.
+A player makes a choice and sees its consequences. A developer can return to that moment, see what the player knew, and try a different choice. Both use the same game rules.
 
-The time trial gives an agent a choice at the start and at each gate. A local driver steers and brakes between choices. People, scripts, and agents use the same driving rules. The recording captures the controls the game applied.
+Game Stack is a starting point for browser games. A turn can last as long as a player needs to think. A real-time game can resolve many actions in a second. Each game chooses its pace, its controls, and how it tells the player what changed.
 
 ## What to keep when the game changes
 
-- Make the first run playable without accounts, API keys, or online services.
-- Give each decision one owner. A different camera or sound pack must never change who won.
-- Separate a character from its controller. A person, a script, or an agent can choose what the character attempts. The game decides what happens.
-- Show each controller only what its character can know at that moment. A developer inspecting the recording can see more.
-- Give people and tools the same actions. Record what happened in terms the game understands.
-- Replay the actions the game applied, including any fallback. Asking an agent to choose again starts a new attempt.
-- Give a change a check that can catch a real mistake. Leave choices about feel to a player.
-- Keep optional features small enough to remove. Prove what still works and what disappears.
+- **Make the first move playable locally.** A new player can try the game without an account, credentials, or a running agent.
+- **Let each game choose where decisions run.** A script, a model on the player's device, and a cloud service can all answer the same request. Playing locally keeps the character's observations on the device.
+- **Give the rules the final say.** A person, a script, or an agent can propose an action. The game decides whether it is legal and what changes.
+- **Respect what each character knows.** Give a controller the choices and facts available to that character at that moment. Keep the full recording available for debugging.
+- **Let the presentation change.** A renderer draws the visible world. Changing the art, animation, camera, or sound preserves the outcome of the same moves.
+- **Make a run reproducible.** Record what the game applied, including any fallback. Replay works even when the original controller is gone. Asking a controller to choose again starts a new attempt.
+- **Keep optional parts removable.** A game can ship with human controls alone. A new renderer or agent provider belongs outside the rules.
 
-A turn-based game might record moves instead of clock ticks. A puzzle might compare board positions instead of lap times. Keep the ability to play and inspect the same moment.
+## Write the vision for your game
 
-This project takes its approach from [Rat Stack's vision](https://ratstack.sh/VISION.md) and [specification](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md). Replace this vision with the experience your own game promises.
+Replace the opening with a moment you want a player to experience. What can they see? What choice do they face? How will they know their choice mattered? Turn those answers into [behavior checks](SPEC.md). Leave questions about feel to playtesting.
+
+Game Stack draws on [Rat Stack's vision](https://ratstack.sh/VISION.md) and [specification](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md).

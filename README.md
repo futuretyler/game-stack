@@ -35,22 +35,37 @@ The sample game defines its own world, actions, and replay format. Change these 
 
 Give your game its own [package name](package.json) and [page title](apps/game/index.html). If two games share a browser origin, use a different [storage key](apps/game/best-store.ts) for each game to keep their saves separate.
 
+## Choose a renderer
+
+The game builds a [frame](apps/game/frame.ts) with only the values needed to draw the scene. A [renderer](apps/game/renderer.ts) attaches to a page element and draws each frame. The game owns the clock and advances the rules.
+
+The sample selects [PixiJS](apps/game/render.ts) with one import in [the browser entry point](apps/game/main.ts). To use Rive, write an adapter that loads your artwork and maps frame values to animation inputs. Select that adapter at the same import. The template includes no Rive runtime or artwork.
+
 ## Let an agent play (optional)
 
 A controller chooses an action for a character. You choose when to ask. An agent can pick a destination while the game handles each step of the walk.
 
-Use [`createDecider`](packages/agent/decide.ts) to give the controller a deadline in milliseconds. For each decision, identify the character (`actor`) and share only what it knows (`observation`). List the legal actions in `choices` and pick one of them as the `fallback`.
+Choose where decisions run at the start of a game. Your game supplies the setting and the functions that implement [`Controller`](packages/agent/decide.ts).
+
+- **Local** runs a script or calls a model on the player's device. Start here to keep play offline.
+- **Cloud** sends the request to your game server. Keep provider credentials on the server. Pass the controller's `signal` to `fetch` so a timeout or cancellation stops the request.
+
+Create an `AbortController` for each attempt and set a deadline in milliseconds. For each decision, identify the character (`actor`) and share only what it knows (`observation`). List the legal actions in `choices` and pick one of them as the `fallback`.
 
 ```ts
-const decide = createDecider(controller, { timeoutMs })
+const controller = useCloud ? serverController : localController
+const attempt = new AbortController()
+const decide = createDecider(controller, { timeoutMs, signal: attempt.signal })
+
 const decision = await decide({ actor, observation, choices, fallback })
+if (!attempt.signal.aborted) applyAction(decision.action)
 ```
 
-The controller replies with the request `id` and one `action`. Apply `decision.action` through the game rules. If the reply is late or invalid, `decision.action` holds the safe choice and `decision.fallback` explains why. Otherwise, `decision.fallback` is `null`.
+The controller replies with the request `id` and one `action`. If the reply is late or invalid, `decision.action` holds the safe choice and `decision.fallback` explains why. The game stays with the selected controller.
 
-Record the action that took effect so replay works with the controller disconnected.
+Call `attempt.abort()` before restarting. The guard discards the old result, including any fallback. If play continues while the controller thinks, check that the move is still legal. Record only the action that took effect so replay works with the controller disconnected.
 
-Start with a local function. To connect an external agent, [`lineController`](packages/agent/lines.ts) exchanges one JSON message per line over standard input and output. Keep model calls and credentials in the external process.
+An external process can handle either option. [`lineController`](packages/agent/lines.ts) exchanges one JSON message per line over standard input and output. To use T3 Code, supply a process that sends each request to a thread and returns its matching reply. The template includes a scripted controller and the message format. You supply any model, server, or T3 integration.
 
 ## Check your changes
 
