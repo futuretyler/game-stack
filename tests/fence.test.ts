@@ -6,6 +6,7 @@ const packages = new URL("../packages/", import.meta.url);
 
 const FORBIDDEN: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bDate\b/, "Date (clock)"],
+  [/\bIntl\.DateTimeFormat\b/, "Intl.DateTimeFormat (clock)"],
   [/\bperformance\b/, "performance (clock)"],
   [/\bMath\.random\b/, "Math.random"],
   [/\b(setTimeout|setInterval|requestAnimationFrame|queueMicrotask)\b/, "timer"],
@@ -15,7 +16,7 @@ const FORBIDDEN: ReadonlyArray<readonly [RegExp, string]> = [
 const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
 const importSpecifiers = (source: string): string[] =>
-  [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1] ?? "");
+  [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]([^"'`]+)["'`]/g)].map((m) => m[1] ?? "");
 
 const fenceViolations = (file: string, source: string): string[] => {
   const code = stripComments(source);
@@ -23,7 +24,7 @@ const fenceViolations = (file: string, source: string): string[] => {
     .filter((spec) => !(file === "agent/lines.ts" && spec === "node:stream"))
     .filter((spec) => !/^\.\/[\w-]+\.ts$/.test(spec))
     .map((spec) => `import "${spec}"`);
-  if (!file.startsWith("sim/")) return imports;
+  if (!file.startsWith("sim/") && !file.startsWith("observation/")) return imports;
   const globals = FORBIDDEN.filter(([pattern]) => pattern.test(code)).map(([, label]) => label);
   return [...imports, ...globals];
 };
@@ -47,7 +48,13 @@ test("an optional module cannot re-export another module or depend on applicatio
   assert.deepEqual(fenceViolations("agent/decide.ts", source), ['import "../sim/sim.ts"', 'import "../../app.ts"']);
 });
 
-test("engine modules stay independent and simulation stays free of host calls", () => {
+test("observation cannot consult a clock or random source", () => {
+  assert.deepEqual(fenceViolations("observation/observe.ts", "Date.now() + Math.random()"), ["Date (clock)", "Math.random"]);
+  const code = 'import(`../sim/sim.ts`); new Intl.DateTimeFormat().format()';
+  assert.deepEqual(fenceViolations("observation/observe.ts", code), ['import "../sim/sim.ts"', "Intl.DateTimeFormat (clock)"]);
+});
+
+test("engine modules stay independent and simulation and observation stay free of host calls", () => {
   const files = readdirSync(packages, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts"));
   assert.ok(files.length > 0);
   for (const name of files) {

@@ -112,6 +112,15 @@ test("a fallback that is not one of the choices is a programming error", async (
   await assert.rejects(decide({ ...ask, fallback: "y" }));
 });
 
+test("cancellation wins when an answer is already queued", async () => {
+  const stop = new AbortController();
+  const decide = createDecider<number, string>(({ id }) => ({ id, action: "bold" }), { timeoutMs: 1000, signal: stop.signal });
+  const pending = decide(ask);
+  queueMicrotask(() => stop.abort());
+  const result = await pending;
+  assert.deepEqual([result.action, result.fallback], ["safe", "cancelled"]);
+});
+
 test("over a pipe, the first matching reply wins and a flood of duplicates cannot displace it", async () => {
   const input = new PassThrough();
   const pipe = lineController<number, string>(

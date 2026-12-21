@@ -75,15 +75,42 @@ export const createDecider = <O, A extends string>(
       answered = Promise.resolve({ reason: "rejected" });
     }
 
+    let outcome: Outcome<A>;
     try {
       const raced = await Promise.race([answered, stopped]);
       // A controller that blocks the thread can beat the timer; the clock still says it was late.
-      const outcome: Outcome<A> = "action" in raced && performance.now() - started > options.timeoutMs ? { reason: "timeout" } : raced;
-      return "action" in outcome ? { id, action: outcome.action, fallback: null } : { id, action: fallback, fallback: outcome.reason };
+      outcome = "action" in raced && performance.now() - started > options.timeoutMs ? { reason: "timeout" } : raced;
     } finally {
       clearTimeout(timer);
       outer?.removeEventListener("abort", onAbort);
       done.abort();
     }
+    if (outer?.aborted) return { id, action: fallback, fallback: "cancelled" };
+    return "action" in outcome ? { id, action: outcome.action, fallback: null } : { id, action: fallback, fallback: outcome.reason };
   };
+};
+
+/**
+ * What one actor may see and do: the same shape an observer returns, or null when there is nothing to decide.
+ *
+ * @template O The observation the controller may see.
+ * @template A One allowed action name.
+ */
+export type Offer<O, A extends string> = Readonly<{ observation: O; choices: readonly A[] }> | null;
+
+/**
+ * Skip missing or empty offers and discard cancelled decisions. For an active offer,
+ * {@link createDecider} checks the response and requires a fallback from the choices.
+ *
+ * @template O The observation the controller may see.
+ * @template A One allowed action name.
+ */
+export const decideFor = async <O, A extends string>(
+  controller: Controller<O, A>,
+  options: Readonly<{ actor: string; offer: Offer<O, A>; fallback: A; timeoutMs: number; signal?: AbortSignal }>,
+): Promise<Decision<A> | null> => {
+  const { actor, offer, fallback, timeoutMs, signal } = options;
+  if (offer === null || offer.choices.length === 0 || signal?.aborted) return null;
+  const decision = await createDecider(controller, { timeoutMs, signal })({ actor, choices: offer.choices, fallback, observation: offer.observation });
+  return decision.fallback === "cancelled" || signal?.aborted ? null : decision;
 };

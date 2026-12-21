@@ -1,6 +1,6 @@
 # Game Stack
 
-Game Stack is a TypeScript engine for deterministic simulation and replay. Your application supplies the state, the actions, and the rule that applies one action. The engine can reconstruct the state after any number of recorded actions. It has no runtime dependencies.
+Game Stack is a TypeScript game engine with no runtime dependencies. You supply the state, actions, and rules. The engine can replay each action, ask a local or remote controller for a decision, and restore a saved run. Each feature outside simulation is optional.
 
 ## Build
 
@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm check
 ```
 
-`pnpm check` runs the type checker, linter, tests, and build. To rebuild just the JavaScript and type declarations in `dist/`, run `pnpm build`.
+`pnpm check` checks types, runs the linter and tests, builds the engine, then tests the public imports. To rebuild just the JavaScript and type declarations in `dist/`, run `pnpm build`.
 
 ## Apply actions and replay them
 
@@ -35,18 +35,59 @@ Your application decides when to call `step`. For turn-based play, apply one acc
 
 Record the starting state and the actions that took effect. Validate external recordings against your rules and format version before replay. A recording can stop at any point. Your application decides what counts as a completed run.
 
-## Optional interfaces
+## Choose the parts you need
 
-Import only what your application uses. The simulation runs without any of these modules.
+| Primitive | Import | What it does |
+| --- | --- | --- |
+| Simulation | [`game-stack`](packages/sim/sim.ts) | `simulate` replays any prefix of an action sequence. |
+| Observation | [`game-stack/observation`](packages/observation/observe.ts) | `createObserver` builds one actor's view and lists choices from that view. |
+| Decision | [`game-stack/agent`](packages/agent/decide.ts) | `decideFor` asks a controller to choose an offered action by name. |
+| Recording | [`game-stack/recording`](packages/recording/record.ts) | `createRecorder` copies the starting state and the actions that took effect. |
+| Lifecycle | [`game-stack/lifecycle`](packages/lifecycle/session.ts) | `createSession` applies actions, pauses, resumes, finishes, and resets a run. |
+| Presentation | [`game-stack/renderer`](packages/render/renderer.ts) | `createPresenter` draws a copy of the view you select. |
+| Persistence | [`game-stack/persistence`](packages/persistence/persistence.ts) | `createPersistence` saves and loads checked data through your storage adapter. |
 
-| Import | Purpose |
-| --- | --- |
-| [`game-stack/agent`](packages/agent/decide.ts) | Ask a `Controller` to choose a named action. `createDecider` checks the reply and applies a deadline. |
-| [`game-stack/agent/lines`](packages/agent/lines.ts) | Exchange one JSON message per line with an external process over Node.js streams. |
-| [`game-stack/renderer`](packages/render/renderer.ts) | Define a `Renderer<View>` or a `RendererFactory<View, Host>` with your own view and display types. |
+## Ask an actor for a decision
 
-A controller can run locally or call your server. Give it only the actor's observation, legal choices, and request ID. Choose a fallback from those choices. When a reply fails, record the action that took effect. Discard pending results on restart. Keep credentials on the server.
+Your application supplies the rules for what an actor can see. Pass a pure projection to `createObserver`. It receives the state and actor, and returns the visible facts or `null`. The second function gets only those facts. Include anything it needs to determine legal choices.
 
-Give the renderer a separate view of the state. Drawing a frame must never advance the simulation.
+Here `Action` is a union of string names. Your application defines `State`, the rule functions, the controller, a fallback action, and a timeout in milliseconds. Give the session and its recorder the same immutable starting state.
+
+```ts
+import { createObserver } from "game-stack/observation"
+import { decideFor } from "game-stack/agent"
+import { createRecorder } from "game-stack/recording"
+import { createSession } from "game-stack/lifecycle"
+
+const observe = createObserver(project, choices)
+const recorder = createRecorder<State, Action>(initial)
+const session = createSession(step, initial, recorder)
+
+async function advance(actor: string) {
+  const signal = session.signal
+  const offer = observe(session.state, actor)
+  const decision = await decideFor(controller, {
+    actor, offer, fallback, timeoutMs, signal,
+  })
+  if (decision) session.apply(decision.action, signal)
+}
+```
+
+Choose a fallback from the offered actions. A timeout or invalid reply selects it. A missing view, an empty list, or cancellation returns `null`. Capture the signal before asking and pass it back when applying the reply. A pause, reset, finish, or intervening action makes the old signal invalid, even after resume.
+
+Use a local function or a server as the `Controller`. For a process that reads and writes one JSON message per line, use [`game-stack/agent/lines`](packages/agent/lines.ts) with Node.js streams. Keep credentials on the server. If actions carry data, map each name to the action your step accepts.
+
+## Draw, save, and restore
+
+Use `createPresenter(renderer, projectFrame)` to get a draw function. Pass it `session.state` whenever the display needs a frame. If drawing is asynchronous, await the result. A `RendererFactory` can mount a renderer on a host such as a canvas. The display and the actor can use different views.
+
+Use plain data for views, choices, and recordings. The engine uses `structuredClone` to copy them. Avoid functions, class instances, and shared memory.
+
+Take a `recorder.snapshot()` before `session.reset()` to keep the previous run. The snapshot contains `initial` and `actions`. The session appends each accepted action for you. If you run without a session, call `recorder.append(action)` after each successful step.
+
+To save a snapshot, pass a text store and a codec to `createPersistence(store, codec)`. The store reads and writes text. The codec converts a value to text and checks its format, version, and contents on decode. Use one instance per save slot to keep operations in order.
+
+- `save(snapshot)` returns `saved`, `invalid`, or `unconfirmed` in its `status` field. Check storage before retrying an unconfirmed write. It may have succeeded.
+- `load()` returns `loaded`, `missing`, `invalid`, or `unavailable`. Only a loaded result has a `value`. Replay it with `simulate(step, value.initial, value.actions)` before replacing the active state.
 
 See the [engine vision](VISION.md), [behavior checks](SPEC.md), and [contribution guide](AGENTS.md).
