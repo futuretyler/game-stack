@@ -81,6 +81,18 @@ Capture the value when `save` is called. Check the encoded text with the applica
 
 Within one instance, run store operations in call order, including after a failure. Loading must distinguish a missing value, an unavailable store, invalid data, and a checked value. Only the application may replace live state after a successful load.
 
+## Optional hosting
+
+Run the [hosting checks](infra/README.md#check-the-host-locally) with no cloud credentials. Only the recordings Worker may access R2. Enabling worlds must add a separate Worker with a SQLite-backed Durable Object. Protect both Workers and the bucket from removal. Neither configuration exposes a public URL.
+
+Save a recording for one owner and load it from a second client. Replay an intermediate state and the final state. A different owner with the same slot name must see an empty slot. Invalid data must leave the previous recording intact.
+
+Open a world, disconnect all clients, and allow scheduled actions to advance it. Once the game returns no further delay, evict the world from memory and reopen it. Verify its state, revision, and recording. Reopening must repair a missing alarm without delaying an existing turn.
+
+Submit two actions for one revision while a controller is waiting. Exactly one action may commit. Discard the late proposal. A failed transaction must leave the state, recording, and schedule unchanged. Each new recording page starts at the previous page's final state.
+
+Reject incompatible rules versions on open, action submission and replay. Detect malformed stored state and actions before using them. Never replace corrupt data with a fresh world.
+
 ## Adapter checks
 
 The [suggested integrations](README.md#suggested-integrations) are candidates for application adapters. Apply these checks to each adapter the application adopts.

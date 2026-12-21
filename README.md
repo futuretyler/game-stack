@@ -4,6 +4,8 @@ Game Stack is a composable, agent-native game engine for TypeScript. You supply 
 
 A human, a script, or an AI agent can control the same actor. Each controller gets the actor's view and a list of legal choices. You can also run a simulation without a controller or a display.
 
+For games that keep running after players leave, [host a persistent world](#host-a-persistent-world). The optional Alchemy package can also host recordings on their own.
+
 ## Choose who applies actions
 
 Give one system the final say over game state.
@@ -136,6 +138,19 @@ To save a snapshot, pass a text store and a codec to `createPersistence(store, c
 
 - `save(snapshot)` returns `saved`, `invalid`, or `unconfirmed` in its `status` field. Check storage before retrying an unconfirmed write. It may have succeeded.
 - `load()` returns `loaded`, `missing`, `invalid`, or `unavailable`. Only a loaded result has a `value`. For a saved Game Stack recording, run `simulate(step, value.initial, value.actions)` before replacing the active state.
+
+## Host a persistent world
+
+Choose who owns the next move. For a local game, the session runs on the device. For a persistent world, a server runs the same `step` function. Players submit actions against the world revision they last saw.
+
+The [optional hosting package](infra/README.md) uses Alchemy to configure private Cloudflare Workers. Choose the capabilities your game needs.
+
+- **Cloud recordings** let a player resume on a different device. The server connects `createPersistence` to Cloudflare R2 through [`recordingStore`](infra/store.ts). The game still defines the file format.
+- **Persistent worlds** can take turns with no players connected. Each [world](infra/cloudflare/world.ts) has its own Durable Object, a Cloudflare service that stores state and wakes on a schedule. The game chooses when to wake, which action to propose, and when to stop.
+
+If a player moves while an agent decides, the world discards the outdated proposal. A reconnecting player reads the current revision from the server. A replay uses the accepted actions and needs no agent or cloud connection.
+
+The engine build does not install Alchemy. See [local checks and setup](infra/README.md#check-the-host-locally) to try the hosting package without a Cloudflare account.
 
 ## Suggested integrations
 

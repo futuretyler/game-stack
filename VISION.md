@@ -10,6 +10,14 @@ With Game Stack as the engine, the same pure `step` function drives live play an
 
 An existing game can use Game Stack as an agent harness. Its engine keeps control of the world and the game loop. Game Stack can prepare an actor's view, ask for a decision, and check the reply against the offered choices. The game makes the final check because the world can change while a controller decides.
 
+## Worlds that keep running
+
+A player can leave a world and return to find that other actors have taken turns. The game decides when another turn is due. The host stores the current state and wakes the world at that time. A world with no scheduled work can stay idle.
+
+Each world has one owner. It checks player and agent proposals against the same revision and commits the next state and accepted action together. A late proposal cannot change a newer world. The same rules and recorded actions let a developer reconstruct what happened offline.
+
+[Optional hosting](infra/README.md) connects these responsibilities to Cloudflare through Alchemy. A game can use another host, save recordings without running a server simulation, or stay entirely local.
+
 ## Independent parts
 
 Each primitive has its own job and public entry point. A game can use one, combine several, or replace any of them. Adapters keep provider code in the application.

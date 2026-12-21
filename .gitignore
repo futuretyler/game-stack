@@ -7,3 +7,6 @@ output/
 .env
 .env.*
 !.env.example
+infra/.alchemy/
+infra/.wrangler/
+infra/.dev.vars*

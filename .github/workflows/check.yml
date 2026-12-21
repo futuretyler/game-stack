@@ -21,3 +21,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: Check optional hosting locally
+        if: hashFiles('infra/package.json') != ''
+        run: |
+          pnpm --dir infra install --frozen-lockfile --ignore-scripts
+          pnpm --dir infra check
