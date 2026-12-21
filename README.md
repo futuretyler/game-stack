@@ -1,6 +1,6 @@
 # Game Stack
 
-Game Stack is a composable, agent-native game engine for TypeScript. You supply the rules, renderer, controllers, and storage. The engine has no runtime dependencies.
+Game Stack is a composable, agent-native game engine for TypeScript. You supply the rules, renderer, controllers, and storage. The seven primitives have no runtime dependencies. An [optional Effect runtime](#run-a-controller-with-effect) manages agent services across turns.
 
 A human, a script, or an AI agent can control the same actor. Each controller gets the actor's view and a list of legal choices. You can also run a simulation without a controller or a display.
 
@@ -42,7 +42,7 @@ pnpm check
 
 `pnpm check` checks types, runs the linter and tests, builds the engine, then tests the public imports. Run `pnpm build` to rebuild just the JavaScript modules and type declarations in `dist/`.
 
-Game Stack borrows [Rat Stack's approach to removable parts](VISION.md#independent-parts). [Rat Stack's reference implementation](https://ratstack.sh/VISION.md) uses Effect and Alchemy. Game Stack requires neither.
+Game Stack borrows [Rat Stack's approach to removable parts](VISION.md#independent-parts). The development install includes Effect to build and test the optional runtime. A game can use all seven primitives without installing Effect or Alchemy.
 
 ## Apply actions and replay them
 
@@ -96,6 +96,34 @@ Choose a fallback from the offered actions. A timeout or invalid reply selects i
 
 A `Controller` returns a reply with the request `id` and a chosen `action` name. If actions carry data, map each name to the action your step accepts.
 
+### Run a controller with Effect
+
+Use [`game-stack/agent/effect`](packages/agent/effect.ts) when a controller shares a service across turns, such as a connection to an agent process. For a plain function or a promise, call `decideFor` directly.
+
+Run `pnpm add effect@^4.2.1` in the application. Create one runtime for the game loop. Keep the loop inside `Effect.scoped` so the runtime stays open until play ends.
+
+The application supplies three parts.
+
+- `choose` takes a `DecisionRequest` and returns an Effect with the controller's reply.
+- `provider` is an Effect layer that opens and closes the services `choose` needs.
+- `runGame` runs the loop until the game ends or the signal tells it to stop. It returns a promise.
+
+```ts
+import { Effect } from "effect"
+import { createEffectRuntime } from "game-stack/agent/effect"
+
+const play = Effect.gen(function* () {
+	const runtime = yield* createEffectRuntime(choose)
+	yield* Effect.promise((signal) => runGame(runtime.decide, { signal }))
+})
+
+await Effect.runPromise(play.pipe(Effect.scoped, Effect.provide(provider)))
+```
+
+Inside the loop, call `await decide({ actor, offer, fallback, timeoutMs, signal })` with the same options as `decideFor`. Pass the original session signal to `session.apply`. Only the game applies a decision.
+
+Each turn has its own scope. A timeout interrupts the request and selects the fallback. If the controller stops on its own, the fallback reason is `unavailable`. Cancelling the turn or closing the runtime returns `null`. Pass the signal from `Effect.tryPromise` to any external call that supports cancellation.
+
 ## Draw, save, and restore
 
 Use `createPresenter(renderer, projectFrame)` to get a draw function. Pass it `session.state` whenever the display needs a frame. If drawing is asynchronous, await the result. A `RendererFactory` can mount a renderer on a host such as a canvas. The display and the actor can use different views.
@@ -111,7 +139,7 @@ To save a snapshot, pass a text store and a codec to `createPersistence(store, c
 
 ## Suggested integrations
 
-A port is an interface such as `Controller` or `Renderer`. An adapter connects that interface to a particular tool. These suggestions are starting points for your own adapters. Game Stack ships no vendor integrations.
+A port is an interface such as `Controller` or `Renderer`. An adapter connects that interface to a particular tool. The options below are starting points for your own adapters.
 
 | What you want to connect | Where it fits | Options to explore |
 | --- | --- | --- |

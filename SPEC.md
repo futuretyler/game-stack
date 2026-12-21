@@ -49,6 +49,16 @@ A matching reply can select one offered action. For an active request, a timeout
 
 For a stream connection, send duplicate, malformed, oversized, and unrelated lines before a valid reply. Only the first matching reply can answer an open request. Closing the input must release a pending request.
 
+### Optional Effect runtime
+
+Provide one service to [`createEffectRuntime`](packages/agent/effect.ts) for two turns. Check that both requests use the same service and each releases its own resources. A failed controller or a stale reply must produce the same fallback reason as `decideFor`.
+
+If the controller interrupts itself while the turn is active, use the fallback with reason `unavailable`. A timeout interrupts the request and returns the fallback with reason `timeout`.
+
+Cancel a pending turn and verify that the runtime still accepts a new request. Close the scope during a request. The pending decision and later calls must return `null`, even while another resource is closing. Release the shared service once.
+
+Load the built package without Effect. All other entry points must load, and replay must still work. Only `game-stack/agent/effect` needs Effect.
+
 ## Recording
 
 A recording contains the initial state and the ordered actions that took effect, including any fallback the application applied. Copy values on entry and on snapshot. Mutating the inputs or a snapshot must leave later snapshots intact. For a deterministic `step`, replay each prefix and compare it with the corresponding live state.

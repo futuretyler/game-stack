@@ -22,7 +22,8 @@ const fenceViolations = (file: string, source: string): string[] => {
   const code = stripComments(source);
   const imports = importSpecifiers(code)
     .filter((spec) => !(file === "agent/lines.ts" && spec === "node:stream"))
-    .filter((spec) => !/^\.\/[\w-]+\.ts$/.test(spec))
+    .filter((spec) => !(file === "agent/effect.ts" && spec === "effect"))
+    .filter((spec) => spec === "./effect.ts" || !/^\.\/[\w-]+\.ts$/.test(spec))
     .map((spec) => `import "${spec}"`);
   if (!file.startsWith("sim/") && !file.startsWith("observation/")) return imports;
   const globals = FORBIDDEN.filter(([pattern]) => pattern.test(code)).map(([, label]) => label);
@@ -46,6 +47,12 @@ test("the planted bad simulation file is caught on every rule", () => {
 test("an optional module cannot re-export another module or depend on application code", () => {
   const source = 'export { simulate } from "../sim/sim.ts"; import "../../app.ts";';
   assert.deepEqual(fenceViolations("agent/decide.ts", source), ['import "../sim/sim.ts"', 'import "../../app.ts"']);
+});
+
+test("only the optional runtime can load Effect, even through a local import", () => {
+  assert.deepEqual(fenceViolations("agent/decide.ts", 'import "effect"; import "./effect.ts";'), [
+    'import "effect"', 'import "./effect.ts"',
+  ]);
 });
 
 test("observation cannot consult a clock or random source", () => {

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { copyFile, cp, mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import manifest from "../package.json" with { type: "json" };
 import { simulate } from "game-stack";
 import { createObserver } from "game-stack/observation";
 import { decideFor } from "game-stack/agent";
@@ -74,4 +79,38 @@ test("a synchronous cancellation listener cannot reverse the order of recorded a
   session.reset();
   assert.deepEqual(recorder.snapshot().actions, []);
   assert.deepEqual(actions, [1, 2]);
+});
+
+test("every other entry point works in a package without Effect", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "game-stack-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "package.json");
+  await copyFile(new URL("../package.json", import.meta.url), file);
+  await cp(new URL("../dist", import.meta.url), join(directory, "dist"), { recursive: true });
+  const load = createRequire(file);
+  assert.equal(manifest.dependencies?.effect, undefined);
+  assert.equal(manifest.peerDependenciesMeta.effect.optional, true);
+  assert.throws(() => load("game-stack/agent/effect"), { code: "ERR_MODULE_NOT_FOUND" });
+  for (const entry of Object.keys(manifest.exports)) {
+    if (entry !== "./agent/effect") load(entry.replace(".", "game-stack"));
+  }
+  assert.equal(load("game-stack").simulate((state, action) => state + action, 1, [2]), 3);
+});
+
+test("the optional runtime uses the engine's reply checks and failure policy", async () => {
+  const { createEffectRuntime } = await import("game-stack/agent/effect");
+  const { Effect } = await import("effect");
+  const turn = { actor: "a", offer: { observation: 10, choices: ["plus", "hold"] }, fallback: "hold", timeoutMs: 1000 };
+  const play = Effect.gen(function* () {
+    const runtime = yield* createEffectRuntime(({ actor }) =>
+      actor === "a" ? Effect.fail("offline") : Effect.succeed({ id: "old", action: "plus" }));
+    const failed = yield* Effect.promise(() => runtime.decide(turn));
+    const stale = yield* Effect.promise(() => runtime.decide({ ...turn, actor: "b" }));
+    assert.deepEqual([failed.action, failed.fallback], ["hold", "rejected"]);
+    assert.deepEqual([stale.action, stale.fallback], ["hold", "stale"]);
+    const stopped = yield* createEffectRuntime(() => Effect.interrupt);
+    const missing = yield* Effect.promise(() => stopped.decide(turn));
+    assert.deepEqual([missing.action, missing.fallback], ["hold", "unavailable"]);
+  });
+  await Effect.runPromise(Effect.scoped(play));
 });

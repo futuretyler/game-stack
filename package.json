@@ -8,6 +8,7 @@
     ".": "./dist/sim/sim.js",
     "./observation": "./dist/observation/observe.js",
     "./agent": "./dist/agent/decide.js",
+    "./agent/effect": "./dist/agent/effect.js",
     "./agent/lines": "./dist/agent/lines.js",
     "./recording": "./dist/recording/record.js",
     "./lifecycle": "./dist/lifecycle/session.js",
@@ -22,8 +23,15 @@
     "test": "node --test --test-concurrency=1 tests/*.test.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && node --test --test-concurrency=1 tests/package.test.mjs"
   },
+  "peerDependencies": {
+    "effect": "^4.2.1"
+  },
+  "peerDependenciesMeta": {
+    "effect": { "optional": true }
+  },
   "devDependencies": {
     "@types/node": "24.19.5",
+    "effect": "4.2.1",
     "oxlint": "1.98.0",
     "typescript": "7.1.2"
   }

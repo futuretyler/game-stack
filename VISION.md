@@ -14,6 +14,8 @@ An existing game can use Game Stack as an agent harness. Its engine keeps contro
 
 Each primitive has its own job and public entry point. A game can use one, combine several, or replace any of them. Adapters keep provider code in the application.
 
+The [optional Effect runtime](README.md#run-a-controller-with-effect) lets a game keep an agent connection open across turns and cancel a single request. A replay needs only the rules and recorded inputs. It can run on a host that has never loaded Effect.
+
 The same rules apply across integrations.
 
 - A controller sees only the facts and choices available to its actor. Local and remote controllers follow the same rules.
