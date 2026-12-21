@@ -1,16 +1,26 @@
 # Game Stack vision
 
-A developer can stop at any action, reconstruct the state that led to it, and try a different action. The result depends on the starting state, the rules, and the actions that took effect.
+Game Stack is a composable, agent-native game engine. A developer can give control of an actor to a person, a script, or an AI agent without rewriting the rules. The game can run without AI, and the simulation can run without a display.
 
-## What belongs in the engine
+## One owner of game state
 
-- Use one transition function for live updates and replay. Let the application decide when to advance and when to stop.
-- Keep the simulation independent of clocks, input devices, storage, rendering, and external services.
-- Let an application choose its own state and actions. Require no shared world model or file format.
-- Give each controller only the information and choices available to its actor. Local and remote controllers follow the same rules.
-- Let the application decide which actions to accept. Discard decisions that belong to an earlier state or run.
-- Record accepted actions in order. A saved run must replay without contacting the original controller.
-- Let the display draw at its own pace. Drawing or skipping a frame cannot change the outcome.
-- Make optional features removable. Check that the remaining behavior still works and that the removed feature can no longer act.
+The game defines its state, actions, and rules. One system checks each proposed action against the current state and applies it if it is legal.
 
-The [behavior checks](SPEC.md) turn these goals into tests. Game Stack draws on [Rat Stack's vision](https://ratstack.sh/VISION.md) and [specification](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md).
+With Game Stack as the engine, the same pure `step` function drives live play and replay. A developer can stop at any action, reconstruct the state, and try another action. The starting state and accepted actions must capture every input that affects the result.
+
+An existing game can use Game Stack as an agent harness. Its engine keeps control of the world and the game loop. Game Stack can prepare an actor's view, ask for a decision, and check the reply against the offered choices. The game makes the final check because the world can change while a controller decides.
+
+## Independent parts
+
+Each primitive has its own job and public entry point. A game can use one, combine several, or replace any of them. Adapters keep provider code in the application.
+
+The same rules apply across integrations.
+
+- A controller sees only the facts and choices available to its actor. Local and remote controllers follow the same rules.
+- A recording preserves actions that took effect. Replaying a deterministic simulation requires no connection to the original controller.
+- A renderer can draw twice or skip a frame without changing the outcome.
+- The application chooses its storage location and file format. The simulation runs without a clock, input device, or external service.
+
+Game Stack borrows [Rat Stack's removal test](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md). Remove a part and verify that the remaining parts still work and the removed behavior is gone.
+
+See the [behavior checks](SPEC.md) and [suggested integrations](README.md#suggested-integrations).

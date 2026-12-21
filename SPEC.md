@@ -1,5 +1,26 @@
 # Game Stack behavior
 
+## Composition
+
+A game can use any primitive through its public entry point. The application chooses which system owns game state. Only that system may apply an action.
+
+### Game Stack as the engine
+
+Run a session with a deterministic `step` and an attached recorder. Apply an action directly, then apply one selected by a controller. Replay the recording without a controller, renderer, or store. The intermediate and final states must match the live run.
+
+If several hosts run the same rules, replay the same recording in each host. Compare the state after every action. A matching final state alone can hide an earlier difference.
+
+### External engines
+
+When Game Stack acts as an agent harness, the application supplies an adapter. Check the adapter against the engine that owns the world.
+
+1. Request a decision for one actor. Verify that the controller receives only the request ID, actor, visible facts, and offered action names.
+2. Return an offered action. Verify that the proposal has no effect until the external engine accepts and applies it. If recording is enabled, record the confirmed action exactly once.
+3. Change the world while a request is pending so that an offered action becomes illegal. Return that action. The game must discard it without applying or recording it.
+4. Cancel a pending decision on restart. Deliver its reply after the new run begins. Neither the reply nor a fallback may affect the new run.
+
+The recording documents accepted actions. To claim deterministic replay of an external world, capture all inputs that affect it and verify replay in that engine.
+
 ## Simulation
 
 For a fixed initial state and ordered actions, `simulate` must reach the same state as repeated live calls to `step`. Check intermediate states as well as the final state. Change an action that matters and verify the first difference.
@@ -22,7 +43,7 @@ Give the function that lists choices only a copy of the projected view. Change a
 
 A controller receives a request ID, an actor, a list of legal action names, and an observation. The application selects the observation and a fallback action. The controller must not receive the fallback, future actions, or private information about other actors.
 
-A matching reply can select one offered action. A late, stale, invalid, or unavailable reply must produce the fallback and a reason. Reject a fallback outside the offered choices.
+A matching reply can select one offered action. For an active request, a timeout, mismatched ID, invalid action, or controller failure produces the fallback and a reason. Reject a fallback outside the offered choices. The caller must discard a decision if its turn has ended.
 
 `decideFor` skips the controller when the offer is missing, empty, or already cancelled. Cancellation during a request stops the wait. The lower-level `createDecider` returns a fallback marked `cancelled`. `decideFor` discards that result and returns `null`, even if cancellation coincides with a valid reply.
 
@@ -30,7 +51,7 @@ For a stream connection, send duplicate, malformed, oversized, and unrelated lin
 
 ## Recording
 
-A recording contains the initial state and the ordered actions that took effect, including any fallback the application applied. Copy values on entry and on snapshot. Mutating the inputs or a snapshot must leave later snapshots intact. Replay each prefix and compare it with the corresponding live state.
+A recording contains the initial state and the ordered actions that took effect, including any fallback the application applied. Copy values on entry and on snapshot. Mutating the inputs or a snapshot must leave later snapshots intact. For a deterministic `step`, replay each prefix and compare it with the corresponding live state.
 
 ## Lifecycle
 
@@ -49,6 +70,14 @@ A renderer receives a copy of the view the application prepares. Change a nested
 Capture the value when `save` is called. Check the encoded text with the application's decoder before writing. Invalid data must leave the store untouched. A failed write has an unknown outcome. Report it as `unconfirmed` and never retry automatically.
 
 Within one instance, run store operations in call order, including after a failure. Loading must distinguish a missing value, an unavailable store, invalid data, and a checked value. Only the application may replace live state after a successful load.
+
+## Adapter checks
+
+The [suggested integrations](README.md#suggested-integrations) are candidates for application adapters. Apply these checks to each adapter the application adopts.
+
+- Swap controllers for the same actor and state. Each must receive the same visible facts and ordered choices. If both select the same action, the same rules must apply.
+- Replace the renderer or remove it. With the same inputs, the accepted actions and simulation states must match.
+- Switch stores while keeping the same codec. Save and load the same recording through each store. The decoded values must match.
 
 ## Isolation
 
