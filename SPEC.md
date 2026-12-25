@@ -1,108 +1,50 @@
-# Game Stack behavior
+# What Game Stack promises
 
-## Composition
+`blood test --list` prints each behavior of the engine as a sentence, and each sentence is a test. This page has the promises behind them, what the engine asks of you, and its limits.
 
-A game can use any primitive through its public entry point. The application chooses which system owns game state. Only that system may apply an action.
+## The promises
 
-### Game Stack as the engine
+1. **Every way to a moment leads to the same state.** Live play, a replay, a jump to an earlier moment, and a copy in another process all go through one function. Each line of a recording ends in a digest, a checksum of the line and of the state it leads to. A machine that computes something else notices at the first line that differs.
+2. **What a player is told depends only on their view and on what they did.** That holds for the choices, a refusal, and the end of a wait. Change a hidden fact, and they stay the same. An agent is also told how long the game has gone on, in whole seconds.
+3. **An answer counts once, and only while its turn stands.** A turn stands if its player has not acted since and their view is still the same. With `also_stands`, a game can let an answer count although the view has changed.
+4. **A confirmed act is never lost.** A world confirms an act when `answer` returns without an error. The act is on the disk by then, and no crash, kill, or power cut takes it back. If two processes answer the same turn, only the first answer counts. An act that was cut off before that may or may not have happened, so look again before you repeat it.
+5. **A file that these rules would not have written is refused, and left alone.** The error names the first line that is wrong. There are two exceptions. An unfinished last line, or one with a zero byte in it, looks like an act that a crash cut short. A world drops it, and the next act replaces it. The second exception is the start, which is the first state of the game. No rule checks it, and anybody can write a false start with a digest that matches. If you don't trust a file, check its start yourself with `run.at(game.Time {})`.
+6. **The rules are given no clock, file, network, or random number.** In Blood, the signature of a function names what it needs from the host, and the signatures of `step` and `tick` name nothing. But a few of Blood's functions read a clock without naming it, such as `std.perf.now_ns()`. `game.check` makes every change twice and compares the two states. It finds a rule that uses such a clock if the states differ.
 
-Run a session with a deterministic `step` and an attached recorder. Apply an action directly, then apply one selected by a controller. Replay the recording without a controller, renderer, or store. The intermediate and final states must match the live run.
+## What it asks of you
 
-If several hosts run the same rules, replay the same recording in each host. Compare the state after every action. A matching final state alone can hide an earlier difference.
+- **Put everything that affects the result into the state.** That includes the seed for chance. If a player's time can run out, it includes the moment when their turn began.
+- **Say in the view whose turn it is and whether the game is over.** `choices` and `over` have nothing else to go by.
+- **End a game in the rules.** `over` only tells the player. A game has ended when nobody has a choice and nothing is due.
+- **Offer at least one action to a player who may act.** `also_allows` permits actions that are not on the list, such as a sentence. But a player without a choice counts as one who can only watch.
+- **Let `tick` move `due` past the moment it is given, or to `.None`.** The program stops if more than ten thousand ticks fall on one moment. Overdue ticks all fall on one moment too, so don't let `due` begin far in the past.
+- **Use a start, players, and actions that JSON can carry.** It has no NaN, no infinity, and no option inside an option, and Blood reads at most 128 levels of nesting. A world refuses an action that can't be read back. A run finds out when `decode` refuses its recording. But `.Some(.None)`, and `.Some` of a NaN or an infinity, come back as `.None`, often without an error.
+- **Prefer whole numbers.** Two machines may not agree on the last digit of a sine. The digest shows that they differ, but it can't correct them.
+- **Keep old rules for old recordings.** After a change to the rules, a recording is refused at the first line that comes out differently. What has happened in a world since its last act has no line yet, so new rules change that without an error. Put a version of the rules into the start if you plan to change them.
 
-### External engines
+## Engines that keep their own state
 
-When Game Stack acts as an agent harness, the application supplies an adapter. Check the adapter against the engine that owns the world.
+Such an engine implements `Players` and asks with `game.look`. These rules are for its side.
 
-1. Request a decision for one actor. Verify that the controller receives only the request ID, actor, visible facts, and offered action names.
-2. Return an offered action. Verify that the proposal has no effect until the external engine accepts and applies it. If recording is enabled, record the confirmed action exactly once.
-3. Change the world while a request is pending so that an offered action becomes illegal. Return that action. The game must discard it without applying or recording it.
-4. Cancel a pending decision on restart. Deliver its reply after the new run begins. Neither the reply nor a fallback may affect the new run.
+1. Show the turn, and nothing else, to whoever decides. It holds the player, their view, and their choices.
+2. An answer changes nothing until your engine carries it out.
+3. Ask `turn.judge` right before that, with the state as it is by then. It refuses an answer that came too late, and an action that is no longer open.
+4. Use a turn once, and drop it on a restart. `judge` compares views, so it can't tell a second answer from the first if the player sees no difference.
+5. Set your own time limit, and decide what happens without an answer.
 
-The recording documents accepted actions. To claim deterministic replay of an external world, capture all inputs that affect it and verify replay in that engine.
+## Limits
 
-## Simulation
-
-For a fixed initial state and ordered actions, `simulate` must reach the same state as repeated live calls to `step`. Check intermediate states as well as the final state. Change an action that matters and verify the first difference.
-
-- A count of zero returns the initial state without calling `step`. An empty sequence has the same effect.
-- A count of `n` applies exactly the first `n` actions in order. Omitting the count applies all actions.
-- A fractional, nonfinite, negative, or oversized count throws `RangeError` before any step runs.
-- A gap in the requested sequence throws `TypeError` at the missing index. Later actions have no effect on an earlier checkpoint.
-- The caller supplies a deterministic step that leaves its inputs unchanged. Replay must work without a clock, display, controller, or storage device.
-
-Applications validate external files, rule versions, and actions before simulation. They decide whether a result qualifies for a reward or a save. Inspection must work on an incomplete sequence.
-
-## Observation
-
-The application projects the state for one actor. A missing view returns `null` without listing actions. A visible actor with no legal action still receives a view and an empty list.
-
-Give the function that lists choices only a copy of the projected view. Change a hidden fact and check that the entire result stays the same, including choice order. Change a visible fact and check the affected actor's result. Mutating a returned view or choice must leave the state and later observations intact.
-
-## Decision
-
-A controller receives a request ID, an actor, a list of legal action names, and an observation. The application selects the observation and a fallback action. The controller must not receive the fallback, future actions, or private information about other actors.
-
-A matching reply can select one offered action. For an active request, a timeout, mismatched ID, invalid action, or controller failure produces the fallback and a reason. Reject a fallback outside the offered choices. The caller must discard a decision if its turn has ended.
-
-`decideFor` skips the controller when the offer is missing, empty, or already cancelled. Cancellation during a request stops the wait. The lower-level `createDecider` returns a fallback marked `cancelled`. `decideFor` discards that result and returns `null`, even if cancellation coincides with a valid reply.
-
-For a stream connection, send duplicate, malformed, oversized, and unrelated lines before a valid reply. Only the first matching reply can answer an open request. Closing the input must release a pending request.
-
-### Optional Effect runtime
-
-Provide one service to [`createEffectRuntime`](packages/agent/effect.ts) for two turns. Check that both requests use the same service and each releases its own resources. A failed controller or a stale reply must produce the same fallback reason as `decideFor`.
-
-If the controller interrupts itself while the turn is active, use the fallback with reason `unavailable`. A timeout interrupts the request and returns the fallback with reason `timeout`.
-
-Cancel a pending turn and verify that the runtime still accepts a new request. Close the scope during a request. The pending decision and later calls must return `null`, even while another resource is closing. Release the shared service once.
-
-Load the built package without Effect. All other entry points must load, and replay must still work. Only `game-stack/agent/effect` needs Effect.
-
-## Recording
-
-A recording contains the initial state and the ordered actions that took effect, including any fallback the application applied. Copy values on entry and on snapshot. Mutating the inputs or a snapshot must leave later snapshots intact. For a deterministic `step`, replay each prefix and compare it with the corresponding live state.
-
-## Lifecycle
-
-A session starts running. Pause blocks actions until resume. Finish blocks them until reset. Reset starts a fresh run at the initial state and clears the attached recorder. Earlier snapshots must survive.
-
-Capture the session signal before each asynchronous decision. An accepted action, pause, finish, or reset cancels that signal. Reject an action with an old or foreign signal without calling the step. A failed step or failed copy into the recorder must leave state, history, and the current signal unchanged.
-
-Block nested transitions while updating the recording and state. Notify cancellation listeners after both updates succeed. If a listener applies another action, replay must preserve that order.
-
-## Presentation
-
-A renderer receives a copy of the view the application prepares. Change a nested value in the renderer, draw twice, skip a draw, and run with no renderer. The same accepted actions must produce the same states in every case. Return the draw result so the caller can handle an asynchronous failure.
-
-## Persistence
-
-Capture the value when `save` is called. Check the encoded text with the application's decoder before writing. Invalid data must leave the store untouched. A failed write has an unknown outcome. Report it as `unconfirmed` and never retry automatically.
-
-Within one instance, run store operations in call order, including after a failure. Loading must distinguish a missing value, an unavailable store, invalid data, and a checked value. Only the application may replace live state after a successful load.
-
-## Optional hosting
-
-Run the [hosting checks](infra/README.md#check-the-host-locally) with no cloud credentials. Only the recordings Worker may access R2. Enabling worlds must add a separate Worker with a SQLite-backed Durable Object. Protect both Workers and the bucket from removal. Neither configuration exposes a public URL.
-
-Save a recording for one owner and load it from a second client. Replay an intermediate state and the final state. A different owner with the same slot name must see an empty slot. Invalid data must leave the previous recording intact.
-
-Open a world, disconnect all clients, and allow scheduled actions to advance it. Once the game returns no further delay, evict the world from memory and reopen it. Verify its state, revision, and recording. Reopening must repair a missing alarm without delaying an existing turn.
-
-Submit two actions for one revision while a controller is waiting. Exactly one action may commit. Discard the late proposal. A failed transaction must leave the state, recording, and schedule unchanged. Each new recording page starts at the previous page's final state.
-
-Reject incompatible rules versions on open, action submission and replay. Detect malformed stored state and actions before using them. Never replace corrupt data with a fresh world.
-
-## Adapter checks
-
-The [suggested integrations](README.md#suggested-integrations) are candidates for application adapters. Apply these checks to each adapter the application adopts.
-
-- Swap controllers for the same actor and state. Each must receive the same visible facts and ordered choices. If both select the same action, the same rules must apply.
-- Replace the renderer or remove it. With the same inputs, the accepted actions and simulation states must match.
-- Switch stores while keeping the same codec. Save and load the same recording through each store. The decoded values must match.
-
-## Isolation
-
-Build and run the simulation without the optional modules. Check that the package entry point needs no host library. The [boundary test](tests/fence.test.ts) must reject imports between modules and clock reads in simulation or observation.
-
-When removing an optional feature, verify both outcomes. The remaining entry points still work, and the removed feature can no longer run. Disabling it at runtime does not prove removal.
+- **How long a reply takes is not a secret.** The more happens out of a player's sight, the longer the next reply can take. If you seat strangers and that matters, make your program take the same time for every reply.
+- **The file of a world holds every hidden fact.** Only its owner's account may read it. An agent that can open files under that account can read it too.
+- **A world lives on one machine.** Processes share it through file locks, and the engine needs a hard link to begin a new world. So keep the file on a local disk. A world lets any process that opens it act for any player. To seat somebody elsewhere, run a program next to the file that checks who they are and sends them only their own turn.
+- **Nobody plays for a player who is away.** Let `due` end their turn if the others should not have to wait.
+- **A world trusts the system clock.** If somebody acts while the clock is ahead, or looks then and acts later, the game keeps that time until the clock has caught up.
+- **Opening a world plays it from the start.** A world that ticks sixty times a second also has to make up for every tick that nobody saw.
+- **Nothing else may write to the file.** A process that has it open notices when a new line is wrong. It also notices when the file gets shorter, but it can't say which line is missing. It doesn't read old lines again, and it can't tell that another file has taken the name.
+- **A process killed while it begins a world can leave a draft in the same folder.** The name looks like `.table.jsonl.blood-tmp-123-1`. You can delete it.
+- **A world needs a file it can write.** Read a finished one with `game.Run.decode`. A recording can become a world only if you set `run.born` before you encode it.
+- **A turn doesn't know which game it came from.** Drop old turns when you begin a new game or call `run.rewind`. After that, an old answer can count, or be refused, for no reason that its player can see.
+- **A mistake in your rules stops the program.** If `step` or `tick` fails, such as on an overflow, the file of a world stays as it was. Correct the rule, and the world goes on.
+- **An agent's seat does one thing at a time.** While it waits, for up to 50 seconds, it hears nothing else from the client.
+- **`game.check` is for small games.** It keeps each state in memory and gives up at a million. It doesn't try what only `also_allows` permits, and acts take no time in it.
+- **Blood decides where this runs.** That is macOS 15 or later on Apple Silicon, and Linux on x86-64 and arm64. The core, `game`, also runs as WebAssembly.

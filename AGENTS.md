@@ -1,17 +1,38 @@
 # Working on Game Stack
 
-Read the [vision](VISION.md) and [behavior checks](SPEC.md) before changing the engine.
+Read the [vision](VISION.md) and [what the engine promises](SPEC.md) before you change the engine. It is written in [Blood](https://github.com/anomalyco/blood/tree/v0.0.22/docs/guide) and follows [Blood's house style](https://github.com/anomalyco/blood/blob/v0.0.22/docs/blood-style.md).
 
-## Keep the simulation portable
+## Know where things go
 
-- Keep application rules, assets, and file formats outside the engine. Use neutral data in tests.
-- Use the same pure step for live updates and replay. Pass in everything that affects the result.
-- Keep clocks, storage, rendering, and controller calls outside [the simulation](packages/sim/sim.ts).
-- Validate external data where it enters the application. Give controllers only the observations and actions available to their actor.
-- Keep optional interfaces in separate package entry points. A simulation consumer must need no browser or Node.js types.
+| Package | What it holds |
+|---|---|
+| [`game`](game) | Rules, turns, runs, recordings, the checker |
+| [`game/world`](game/world) | A run in a file that processes share |
+| [`game/mcp`](game/mcp) | An agent's seat at a world |
+| [`examples`](examples) | Games to copy from |
+| [`tests/toys`](tests/toys) | Neutral games for the engine's tests |
+| [`tests/race`](tests/race) | A program that kills writers at work |
+
+- Keep application rules, assets, and file formats outside the engine. Use the neutral games in tests.
+- Change a state in one place only: `change` in [`game/run.blood`](game/run.blood). Live play and replay both go through it.
+- Keep clocks, files, and processes out of `game`. Its manifest allows none, but nothing stops a call to `std.perf.now_ns()`.
+- Check external data where it enters. Give a player only their view and the choices that follow from it.
+- Put an optional interface in a package of its own.
 
 ## Check a change
 
-Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version in [`package.json`](package.json). Run `pnpm install --frozen-lockfile`, then `pnpm check`.
+Install Blood. It fetches the compiler version that [`workspace.blood`](workspace.blood) names. A newer Blood asks first. Where it can't ask, set `BLOOD_TOOLCHAIN_AUTO=1`.
 
-For a change to state transitions or replay, follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md). When changing a public export, import it from the built package and check the result. When removing a feature, check that remaining behavior still works and that the removed behavior is absent.
+```sh
+blood pkg fetch
+blood check
+blood lint
+blood test
+```
+
+- Name a test with a sentence that a user can rely on. Then break the line it guards, and watch it fail.
+- If you change how a state changes, follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md).
+- If you change code that runs for every act, run `blood bench game` before and after. Report both, and what limits the speed.
+- If you change `game/world`, run the race too: `blood build tests/race --release -o out/race && out/race "$(mktemp -d)/race.jsonl"`.
+- If you change a public name, use it from a package outside this workspace. Commit first. Then add the engine to that package, with a `file://` URL that points to your clone. Blood permits that with `BLOOD_PKG_ALLOW_LOCAL=1`.
+- If you remove a feature, check that the rest still works and that the feature is gone.

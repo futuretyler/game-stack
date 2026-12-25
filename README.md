@@ -1,185 +1,265 @@
 # Game Stack
 
-Game Stack is a composable, agent-native game engine for TypeScript. You supply the rules, renderer, controllers, and storage. The seven primitives have no runtime dependencies. An [optional Effect runtime](#run-a-controller-with-effect) manages agent services across turns.
+Game Stack is a game engine for people, scripts, and AI agents that play the same game. You write the rules once. The engine plays them live, records every act, and takes you back to any moment. If you leave a game and come back, it works out what happened by itself since then. An agent gets a seat of its own, and the engine shows it only what its player may know.
 
-A human, a script, or an AI agent can control the same actor. Each controller gets the actor's view and a list of legal choices. You can also run a simulation without a controller or a display.
+It has no graphics, no sound, and no input. Your program draws the state and passes on what the players do.
 
-For games that keep running after players leave, [host a persistent world](#host-a-persistent-world). The optional Alchemy package can also host recordings on their own.
+It is written in [Blood](https://github.com/anomalyco/blood), a young language that compiles to native code. Blood is early pre-alpha and changes a lot, so this workspace pins version 0.0.22. Game Stack used to be a TypeScript library. That version ends at commit [605363e](https://github.com/futuretyler/game-stack/tree/605363e), and its recordings don't play here.
 
-## Choose who applies actions
+## Try it
 
-Give one system the final say over game state.
-
-| How you use Game Stack | Who applies actions? | What you connect |
-| --- | --- | --- |
-| As the game engine | A Game Stack session calls your `step` function. | Supply the rules. Add a controller, a renderer, or a recorder as needed. |
-| As an agent harness | Your existing engine checks proposals against the current world and applies legal actions. | Connect observation and decision. If you want a recording, log only actions the engine confirms. |
-
-For example, use [Rive data binding](https://rive.app/docs/runtimes/web/data-binding) to draw a view of a Game Stack session. If you [build the whole game in Rive](https://rive.app/games), your app can ask Game Stack for a decision and send the proposal back to Rive.
-
-See [suggested integrations](#suggested-integrations) for other ways to connect the parts.
-
-## Choose the parts you need
-
-Import any of the seven primitives on its own. The package root exports only the simulation.
-
-| Primitive | Import | What it does |
-| --- | --- | --- |
-| Simulation | [`game-stack`](packages/sim/sim.ts) | `simulate` replays any prefix of an action sequence. |
-| Observation | [`game-stack/observation`](packages/observation/observe.ts) | `createObserver` builds one actor's view and lists choices from that view. |
-| Decision | [`game-stack/agent`](packages/agent/decide.ts) | `decideFor` asks a controller to choose an offered action by name. |
-| Recording | [`game-stack/recording`](packages/recording/record.ts) | `createRecorder` copies the starting state and the actions that took effect. |
-| Lifecycle | [`game-stack/lifecycle`](packages/lifecycle/session.ts) | `createSession` applies actions, pauses, resumes, finishes, and resets a run. |
-| Presentation | [`game-stack/renderer`](packages/render/renderer.ts) | `createPresenter` draws a copy of the view you select. |
-| Persistence | [`game-stack/persistence`](packages/persistence/persistence.ts) | `createPersistence` saves and loads checked data through your storage adapter. |
-
-## Build
-
-The TypeScript compiler builds the package. Oxlint checks the source, and Node.js runs the tests. Use the Node.js version in [`.nvmrc`](.nvmrc) and the pnpm version in [`package.json`](package.json).
+[Install Blood](https://github.com/anomalyco/blood#get-started) and clone this repository. Then build [liar's dice](examples/dice) in the root folder.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm check
+blood pkg fetch
+blood build dice.main --release -o out/dice
+out/dice table.jsonl left person
 ```
 
-`pnpm check` checks types, runs the linter and tests, builds the engine, then tests the public imports. Run `pnpm build` to rebuild just the JavaScript modules and type declarations in `dist/`.
+Each side hides one die. A bid names a number, and claims that at least one of the two dice shows it, or that both do. Raise the bid, or call the other side a liar. Whoever calls wins if the bid is false, and loses if it is true. A side that takes ten minutes for its turn loses.
 
-Game Stack borrows [Rat Stack's approach to removable parts](VISION.md#independent-parts). The development install includes Effect to build and test the optional runtime. A game can use all seven primitives without installing Effect or Alchemy.
+Take the other seat in a second terminal, or let a script take it.
 
-## Apply actions and replay them
-
-Use the same [`Step`](packages/sim/sim.ts) function for live updates and replay. A step takes the current state and one action and returns the next state. It must leave both inputs unchanged.
-
-```ts
-import { simulate, type Step } from "game-stack"
-
-const step: Step<number, number> = (state, delta) => state + delta
-const initial = 10
-const actions = [3, -2, 5]
-
-const next = step(initial, 3)                          // 13
-const checkpoint = simulate(step, initial, actions, 2) // 11
-const final = simulate(step, initial, actions)         // 16
+```sh
+out/dice table.jsonl right script
 ```
 
-The fourth argument counts actions. Zero returns the initial state. Omit it to apply the whole sequence. Use an integer between zero and the sequence length. An invalid count throws `RangeError` before the first step. A missing array element throws `TypeError` when replay reaches it.
+The two processes share the file `table.jsonl` and nothing else. The game stays in that file, so use a new name for the next one. An [AI agent](#give-an-agent-a-seat) can sit at the same table.
 
-Your application decides when to call `step`. For turn-based play, apply one accepted move at a time. For real-time play, record the input at each fixed interval, including intervals with no input. If chance affects a result, store the seed in the state or record the outcome in the action.
+## Write a game
 
-Record the starting state and the actions that took effect. Validate external recordings against your rules and format version before replay. A recording can stop at any point. Your application decides what counts as a completed run.
+This is all of [Nim](examples/nim/nim.blood). A player takes one to three sticks, and whoever takes the last one wins.
 
-## Ask an actor for a decision
+```rust
+@derive(Copy, Eq, Hash, Show, std.Json) pub enum Side { Left, Right }
 
-Your application supplies the rules for what an actor can see. Pass a pure projection to `createObserver`. It receives the state and actor, and returns the visible facts or `null`. The second function gets only those facts. Include anything it needs to determine legal choices.
+/// Everything there is.
+@derive(Copy, Eq, Hash, Show, std.Json) pub struct Pile { pub sticks: u64, pub turn: Side = .Left }
 
-This example uses a Game Stack session. `Action` is a union of string names. Your application defines `State`, the rule functions, the controller, a fallback action, and a timeout in milliseconds. Give the session and its recorder the same immutable starting state.
+/// What one side sees.
+@derive(Copy, Eq, Show, std.Json) pub struct Seen { pub sticks: u64, pub your_turn: bool }
 
-```ts
-import { createObserver } from "game-stack/observation"
-import { decideFor } from "game-stack/agent"
-import { createRecorder } from "game-stack/recording"
-import { createSession } from "game-stack/lifecycle"
+impl game.Players<Side, Seen, u64> for Pile {
+    fn view(pile: Pile, you: Side) -> Option<Seen> { .Some(Seen { sticks: pile.sticks, your_turn: pile.turn == you }) }
+    fn choices(seen: Seen, offer: (u64) -> ()) {
+        if seen.your_turn { for n in 1..=std.num.min(3, seen.sticks) { offer(n) } }
+    }
+    fn over(seen: Seen) -> bool { seen.sticks == 0 }
+}
 
-const observe = createObserver(project, choices)
-const recorder = createRecorder<State, Action>(initial)
-const session = createSession(step, initial, recorder)
-
-async function advance(actor: string) {
-	const signal = session.signal
-	const offer = observe(session.state, actor)
-	const decision = await decideFor(controller, {
-		actor, offer, fallback, timeoutMs, signal,
-	})
-	if (decision) session.apply(decision.action, signal)
+impl game.Rules<Side, u64> for Pile {
+    fn step(mut pile: Pile, act: game.Act<Side, u64>) {
+        pile.sticks -= act.action
+        pile.turn = if act.by is .Left { .Right } else { .Left }
+    }
 }
 ```
 
-Choose a fallback from the offered actions. A timeout or invalid reply selects it. A missing view, an empty list, or cancellation returns `null`. Capture the signal before asking and pass it back when applying the reply. A pause, reset, finish, or intervening action makes the old signal invalid, even after resume.
+`Players` says what each player sees and may do. `Rules` says what happens then. The angle brackets hold the types of a player, a view, and an action.
 
-A `Controller` returns a reply with the request `id` and a chosen `action` name. If actions carry data, map each name to the action your step accepts.
+`choices` offers each action that is open to a player. It receives the view and never the state, so a list of choices can't give away a hidden fact. Some actions fit no list, such as a sentence. Permit those with `also_allows`.
 
-### Run a controller with Effect
+An act is an action that a player has taken, with the player and the time. `step` doesn't check it, because the engine has already refused any action that was not open to its player.
 
-Use [`game-stack/agent/effect`](packages/agent/effect.ts) when a controller shares a service across turns, such as a connection to an agent process. For a plain function or a promise, call `decideFor` directly.
+To write a game of your own, [add Game Stack to your project](#add-it-to-your-project).
 
-Run `pnpm add effect@^4.2.1` in the application. Create one runtime for the game loop. Keep the loop inside `Effect.scoped` so the runtime stays open until play ends.
+## Play it
 
-The application supplies three parts.
+A run is one game in progress, with every act so far. `look` returns a `Turn`, even when it is not that player's turn to act. It holds the player, their view, and their choices. The list of choices is empty for a player who can only watch.
 
-- `choose` takes a `DecisionRequest` and returns an Effect with the controller's reply.
-- `provider` is an Effect layer that opens and closes the services `choose` needs.
-- `runGame` runs the loop until the game ends or the signal tells it to stop. It returns a promise.
+```rust
+let run: game.Run<Pile, Side, u64> = game.Run.new(Pile { sticks: 6 })
+run.act(.Left, 2)?                          // Left takes two sticks.
 
-```ts
-import { Effect } from "effect"
-import { createEffectRuntime } from "game-stack/agent/effect"
+let turn = run.look(.Right) ?? { return }   // What Right sees and may do.
+run.answer(turn, 3)?                        // Right takes three, if they still see the same.
 
-const play = Effect.gen(function* () {
-	const runtime = yield* createEffectRuntime(choose)
-	yield* Effect.promise((signal) => runGame(runtime.decide, { signal }))
-})
-
-await Effect.runPromise(play.pipe(Effect.scoped, Effect.provide(provider)))
+let before = run.at(game.Time { ns: 1 })    // The state after Left's act. Each act takes a nanosecond.
+let text = run.encode()                     // A recording: the start, then a line for each act.
+let copy: game.Run<Pile, Side, u64> = game.Run.decode(text)?
 ```
 
-Inside the loop, call `await decide({ actor, offer, fallback, timeoutMs, signal })` with the same options as `decideFor`. Pass the original session signal to `session.apply`. Only the game applies a decision.
+Show a turn to whoever needs time to decide, and pass it back with their answer. `answer` takes one answer to a turn, and refuses it if the player sees something else by then. With `also_stands`, your game can permit some differences. `act` is for a player who acts at once, such as one who presses a key.
 
-Each turn has its own scope. A timeout interrupts the request and selects the fallback. If the controller stops on its own, the fallback reason is `unavailable`. Cancelling the turn or closing the runtime returns `null`. Pass the signal from `Effect.tryPromise` to any external call that supports cancellation.
+`at` also takes a time to come. It returns the state as it will be if nobody acts. `rewind` goes back to a moment, so that the game can go on from there in another way. `encode_since` and `extend` bring a copy in another process up to date.
 
-## Draw, save, and restore
+This plays on for as long as somebody has a choice. Here `decide` is a function of your own.
 
-Use `createPresenter(renderer, projectFrame)` to get a draw function. Pass it `session.state` whenever the display needs a frame. If drawing is asynchronous, await the result. A `RendererFactory` can mount a renderer on a host such as a canvas. The display and the actor can use different views.
+```rust
+while run.next([Side.Left, .Right]) is .Some(turn) {
+    run.answer(turn, decide(turn))?
+}
+```
 
-Use plain data for views, choices, and recordings. The engine uses `structuredClone` to copy them. Avoid functions, class instances, and shared memory.
+## Let things happen by themselves
 
-Take a `recorder.snapshot()` before `session.reset()` to keep the previous run. The snapshot contains `initial` and `actions`. The session appends each accepted action for you. If you run without a session, call `recorder.append(action)` after each successful step.
+`due` says when the game next changes by itself, and `tick` makes that change. The next frame, a ripe field, and the end of a player's time all work this way. This ship flies at sixty frames a second.
 
-To save a snapshot, pass a text store and a codec to `createPersistence(store, codec)`. The store reads and writes text. The codec converts a value to text and checks its format, version, and contents on decode. Use one instance per save slot to keep operations in order.
+```rust
+impl game.Rules<Pilot, Stick> for Ship {
+    fn step(mut ship: Ship, act: game.Act<Pilot, Stick>) { ship.stick = act.action }
 
-- `save(snapshot)` returns `saved`, `invalid`, or `unconfirmed` in its `status` field. Check storage before retrying an unconfirmed write. It may have succeeded.
-- `load()` returns `loaded`, `missing`, `invalid`, or `unavailable`. Only a loaded result has a `value`. For a saved Game Stack recording, run `simulate(step, value.initial, value.actions)` before replacing the active state.
+    fn due(ship: Ship) -> Option<game.Time> { .Some(game.Time { ns: (ship.frame + 1) * 1_000_000_000 / 60 }) }
 
-## Host a persistent world
+    fn tick(mut ship: Ship, _at: game.Time) {
+        ship.frame += 1
+        ship.x += ship.stick.push()
+    }
+}
+```
 
-Choose who owns the next move. For a local game, the session runs on the device. For a persistent world, a server runs the same `step` function. Players submit actions against the world revision they last saw.
+Your program decides how time passes. For a screen, let it follow the clock. Here `finished`, `moved`, and `draw` are functions of your own.
 
-The [optional hosting package](infra/README.md) uses Alchemy to configure private Cloudflare Workers. Choose the capabilities your game needs.
+```rust
+let clock = std.time.Timer.start()
+while !finished() {
+    run.advance(game.Time { ns: clock.elapsed_ns() })
+    if moved() is .Some(stick) { run.act(.You, stick)? }
+    draw(run.state())
+    std.time.sleep(std.time.millis(5))
+}
+```
 
-- **Cloud recordings** let a player resume on a different device. The server connects `createPersistence` to Cloudflare R2 through [`recordingStore`](infra/store.ts). The game still defines the file format.
-- **Persistent worlds** can take turns with no players connected. Each [world](infra/cloudflare/world.ts) has its own Durable Object, a Cloudflare service that stores state and wakes on a schedule. The game chooses when to wake, which action to propose, and when to stop.
+Every frame happens at its own moment, however seldom you call `advance`. To pause, stop the calls to `advance` and stop your clock. If the clock runs on, the next call plays all the missed frames at once. A recording holds only what the pilot did, and a replay works out the frames again.
 
-If a player moves while an agent decides, the world discards the outdated proposal. A reconnecting player reads the current revision from the server. A replay uses the accepted actions and needs no agent or cloud connection.
+For a time limit, keep the moment when a turn began. `act.at` says when an act happened, and `due` says when the time is up. [Liar's dice](examples/dice/dice.blood) does that.
 
-The engine build does not install Alchemy. See [local checks and setup](infra/README.md#check-the-host-locally) to try the hosting package without a Cloudflare account.
+For chance, keep a seed in the state and draw the next seed from it. A replay then rolls the same dice. Keep the seed out of every view.
 
-## Suggested integrations
+```rust
+let dice = std.rand.seeded(table.seed)
+let roll = dice.below(6) + 1
+table.seed = dice.next()
+```
 
-A port is an interface such as `Controller` or `Renderer`. An adapter connects that interface to a particular tool. The options below are starting points for your own adapters.
+## Check it
 
-| What you want to connect | Where it fits | Options to explore |
-| --- | --- | --- |
-| Human input | `Controller` | Keyboard, mouse, touchscreen, gamepad |
-| Scripted decisions | `Controller` | Scripts, behavior trees, state machines |
-| Local models | `Controller` | Ollama, LM Studio |
-| Hosted models | `Controller` through your server | OpenAI, Anthropic, Google Gemini |
-| Agent frameworks | `Controller` | OpenAI Agents SDK, Vercel AI SDK, LangGraph |
-| Development agents and playtests | A custom bridge to `Controller` | T3 Code, Codex CLI, Claude Code |
-| Animation and 2D graphics | `Renderer` | Rive, Lottie, Canvas, PixiJS, Phaser |
-| 3D graphics | `Renderer` | Three.js, Babylon.js |
-| Interfaces and text | `Renderer` | HTML, React, Svelte, Vue, a terminal |
-| Another game engine | An adapter in your application | Rive, Unity, Unreal Engine, Godot |
-| JavaScript inside a game engine | A runtime that loads your compiled rules | [PuerTS for Unity](https://puerts.github.io/en/docs/puerts/unity/knowjs/typescript/), [GodotJS for Godot](https://github.com/godotjs/GodotJS) |
-| Local saves | `Store` and `Codec` | In-memory map, `localStorage`, IndexedDB, files, SQLite |
-| Remote saves | `Store` and `Codec` through your server | PostgreSQL, Supabase, Firebase, DynamoDB, Amazon S3, Cloudflare R2 |
-| Browser or desktop sessions | The host calls the session methods | Browser event loop, Web Workers, Electron, Tauri |
-| Server sessions | The host calls the session methods | Node.js, Bun, Deno, Cloudflare Durable Objects, Colyseus |
+`game.check` plays a small game through every choice it offers. You give it the states that a game can start from, the players, and a promise. The promise is a function of your own. It receives each state and whether the game has ended there, and returns `false` if something is wrong.
 
-For Node.js streams, import `lineController` from [`game-stack/agent/lines`](packages/agent/lines.ts). This built-in adapter exchanges one JSON message per line. If a tool uses a different protocol, translate the messages in your adapter. Keep credentials on the server.
+```rust
+test "every game of nim ends with the last stick" {
+    assert game.check([Pile { sticks: 6 }], [Side.Left, .Right]) { pile, over => over == (pile.sticks == 0) } == 12
+}
+```
 
-### Reuse rules across engines
+It returns how many states it met. At the first state that breaks the promise, it stops and prints the shortest way there.
 
-If Game Stack owns the simulation, compile your TypeScript rules to JavaScript. Run them inside a compatible host or on a server. Each engine needs an adapter to turn input into actions and state into updates for its scene. The build produces no C# or GDScript.
+```text
+The promise is broken after Side.Left 2, Side.Right 3.
+```
 
-If another engine owns the world, connect its events to your TypeScript code. Cancel outdated requests and send each proposal back for a final check. An action log alone cannot reproduce an external engine's physics, timing, or other inputs. See the [checks for external engines](SPEC.md#external-engines).
+It also finds a rule that turns one state into two different ones, a game that ends without telling every player, and a `tick` that leaves the same moment due for ever.
 
-See the [engine vision](VISION.md), [behavior checks](SPEC.md), and [contribution guide](AGENTS.md).
+## Share a world
+
+A world is a run in a file. Any number of processes on a machine can play in it at once. This program plays Left until the game is over.
+
+```rust
+pub fn main() needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    let world: game.world.World<Pile, Side, u64> = game.world.World.open("nim.jsonl", Pile { sticks: 21 })?
+    defer world.close()
+    while world.run()?.look(.Left) is .Some(turn) && !turn.over {
+        if turn.choices.is_empty() {
+            let _ = world.wait(.Left, .Some(move turn), std.time.seconds(60))?
+            continue
+        }
+        world.answer(turn, turn.choices[0]) catch { game.Refusal.Stale => continue, e => fail e }
+    }
+}
+```
+
+`wait` returns when Left sees something new, or after a minute. `answer` returns when the act is safe on the disk. It fails with `Stale` if Left has acted since or now sees something else. The loop then looks again.
+
+There is no server to run. The file holds when the game began and what the players did. Whoever opens it next works out what happened by itself since then. Leave a game for a week, and a week has passed in it.
+
+## Give an agent a seat
+
+A seat is one player's place in a world. `game.mcp.serve` turns it into an [MCP](https://modelcontextprotocol.io) server with two tools, `look` and `act`.
+
+```rust
+let world = game.world.World.open("nim.jsonl", Pile { sticks: 21 })?
+defer world.close()
+let config = mcp.Session.Config.new("nim", "0.1.0")
+config.instructions = .Some("Take one to three sticks. Whoever takes the last one wins.")
+game.mcp.serve(mut world, Side.Right, move config)?
+```
+
+The server gives an agent the instructions, its view, and its choices. It also says whether the game is over and how long it has gone on. If an action is refused, the agent learns why.
+
+Liar's dice has such a seat built in. This gives Claude Code the right side of a new table, and you the left.
+
+```sh
+claude mcp add dice -- "$PWD/out/dice" "$PWD/duel.jsonl" right agent
+out/dice duel.jsonl left person
+```
+
+Then start Claude Code in the same folder in a second terminal, and ask it to play dice.
+
+The seat doesn't show your die until the game is over. But the file holds both dice, and an agent that can run commands can read any file that your account can. Claude Code is such an agent. If the game must stay secret, use an agent that can't read files.
+
+## Keep your own engine
+
+If another engine keeps the state of the game, implement `Players` and leave out `Rules`. Get a player's turn with `game.look`. Before you carry out an answer, check it with `turn.judge` against the state as it is by then. Here `scene` is the state of the other engine, and `ask` and `carry_out` are functions of your own.
+
+```rust
+let turn = game.look(scene, Side.Right) ?? { return }
+let action = ask(turn)
+turn.judge(scene, action)?   // Fails if Right sees something else by now, or if the action is not open.
+scene.carry_out(action)
+```
+
+[The rules for such an engine](SPEC.md#engines-that-keep-their-own-state) are short.
+
+## Add it to your project
+
+Run these in the folder of your package.
+
+```sh
+blood pkg add github:futuretyler/game-stack --branch=main --path=game
+blood pkg add github:futuretyler/game-stack --branch=main --path=game/world --name=game.world --caps=Clock,Fs
+```
+
+`game.mcp` first needs a line in your `package.blood`, because its own dependency uses standard input and output.
+
+```rust
+grants: [Grant { via: ["game.mcp", "mcp.stdio"], caps: [.Stdio] }]
+```
+
+```sh
+blood pkg add github:futuretyler/game-stack --branch=main --path=game/mcp --name=game.mcp --caps=Clock,Fs,Process,Stdio
+```
+
+| Package | What it adds | What it needs |
+|---|---|---|
+| `game` | Rules, runs, recordings, `check` | Nothing |
+| `game.world` | A run in a file that processes share | `game` |
+| `game.mcp` | An agent's seat at a world | `game` and `game.world` |
+
+`caps` lists what a package may reach on your machine. `game` may reach nothing.
+
+Pin the compiler too, with `toolchain: "0.0.22"` in `package.blood`. In a workspace, put `grants` and `toolchain` into `workspace.blood` instead.
+
+Blood also builds C libraries and WebAssembly modules, so a web page or an engine in another language can use your game. Export a function that reads a recording and an act as text, and writes the longer recording and the next turn into a buffer. `blood guide ffi` shows how to export one. WebAssembly also needs `wasm-ld` from LLVM.
+
+## Speed
+
+`blood bench game` measures the engine with [sixteen units on a grid](tests/toys/grid.blood). These are medians of five runs on an Apple M4 Pro in Low Power Mode.
+
+| What | Time |
+|---|---|
+| Replay an act | 0.9 ns |
+| Check an action, carry it out, and add it to the run | 25 ns |
+| Work out a turn | 29 ns |
+| Work out a turn and answer it | 63 ns |
+| Jump to any moment in a run of 100,000 acts | 3.9 µs |
+| Write an act to a recording | 0.6 µs |
+| Read an act from a recording, check it, and play it | 0.7 µs |
+
+An act in a world also waits for the disk, about 4 ms on this machine.
+
+## Read on
+
+- `blood map --sig 'game.*'` lists every public name, and `blood show game.Run --docs` explains one. Run them here or in your project.
+- [SPEC.md](SPEC.md) has what the engine promises, what it asks of you, and its limits.
+- [VISION.md](VISION.md) has the ideas behind it.
+- [AGENTS.md](AGENTS.md) says how to work on it.
