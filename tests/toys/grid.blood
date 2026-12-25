@@ -1,0 +1,35 @@
+/// Sixteen units on an endless grid. Each one sees them all and may take a step, or stay where it is.
+namespace toys
+
+@derive(Copy, Eq, Hash, Show, std.Json) pub struct Unit { pub x: i32, pub y: i32, pub hp: i32 }
+@derive(Copy, Eq, Show, std.Json) pub struct Shift { pub dx: i8, pub dy: i8 }
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct Grid { pub shifts: u64, pub units: Vec<Unit> }
+
+pub fn Grid.new() -> Grid {
+    Grid { shifts: 0, units: [Unit { x: i.to_i32(), y: -i.to_i32(), hp: 100 } for i in 0u64..16] }
+}
+
+/// A unit and a step for it that vary with `i`.
+pub fn shift(i: u64) -> (u8, Shift) {
+    ((i % 16).to_u8(), Shift { dx: (i % 3).to_i8() - 1, dy: ((i >> 2) % 3).to_i8() - 1 })
+}
+
+impl game.Players<u8, Grid, Shift> for Grid {
+    fn view(grid: Grid, unit: u8) -> Option<Grid> { if unit < 16 { .Some(grid.clone()) } else { .None } }
+    fn choices(_seen: Grid, offer: (Shift) -> ()) {
+        for dx in -1i8..=1 { for dy in -1i8..=1 { offer(Shift { dx, dy }) } }
+    }
+    fn over(_seen: Grid) -> bool { false }
+}
+
+impl game.Rules<u8, Shift> for Grid {
+    @overflow(wrap)
+    fn step(mut grid: Grid, act: game.Act<u8, Shift>) {
+        let i = act.by.to_u64()
+        grid.units[i].x += act.action.dx.to_i32()
+        grid.units[i].y += act.action.dy.to_i32()
+        grid.shifts += 1
+    }
+}

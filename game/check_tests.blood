@@ -1,0 +1,128 @@
+namespace game
+
+/// Two sides take turns adding one or two to a total until it is four. `slip` is a mistake in the rules.
+@derive(Copy, Eq, Hash, Show) struct Count { slip: Slip = .None, total: u64 = 0, side: u8 = 0 }
+
+@derive(Copy, Eq, Hash, Show)
+enum Slip {
+    None
+    NothingEndsIt
+    AlwaysDue
+    ReadsAClock
+    NobodyIsTold
+}
+
+impl Players<u8, Count, u64> for Count {
+    fn view(count: Count, side: u8) -> Option<Count> { if side == count.side { .Some(count) } else { .None } }
+    fn choices(seen: Count, offer: (u64) -> ()) {
+        for n in 1u64..=2 { if seen.slip is .NothingEndsIt || seen.total + n <= 4 { offer(n) } }
+    }
+    fn over(seen: Count) -> bool { seen.total == 4 && !(seen.slip is .NobodyIsTold) }
+}
+
+impl Rules<u8, u64> for Count {
+    fn step(mut count: Count, act: Act<u8, u64>) {
+        count.total = if count.slip is .ReadsAClock { new_number() } else { count.total + act.action }
+        count.side = 1 - count.side
+    }
+    fn due(count: Count) -> Option<Time> {
+        let now = count.slip is .AlwaysDue && count.total > 0 || count.slip is .ReadsAClock && count.total == 1
+        if now { .Some(Time {}) } else { .None }
+    }
+    fn tick(mut count: Count, _at: Time) { if count.slip is .ReadsAClock { count.total = new_number() } }
+}
+
+/// Another number each time, from a clock that Blood lets any code read.
+fn new_number() -> u64 {
+    let was = std.perf.now_ns()
+    while std.perf.now_ns() == was {}
+    std.perf.now_ns()
+}
+
+fn verdict(start: Count, promise: (Count, bool) -> bool) -> str {
+    match try explore([start], [0u8, 1], promise, 100) {
+        .Err(flaw) => "$flaw"
+        .Ok(states) => "$states states"
+    }
+}
+
+test "a check visits every state once and knows which ones are the end" {
+    // Every total from two up can come up on either side's turn.
+    assert check([Count {}], [0u8, 1], { count, over => over == (count.total == 4) }) == 8
+}
+
+test "a check plays only the players it is given" {
+    assert check([Count {}], [0u8], { _, _ => true }) == 3
+}
+
+test "a check starts from every start and counts a state that two of them share once" {
+    assert check([Count { total: 3 }, Count { total: 4, side: 1 }], [0u8, 1], { _, _ => true }) == 2
+}
+
+test "a check finds the shortest way to a broken promise" {
+    let flaw = verdict(Count { slip: .NothingEndsIt }, { count, _ => count.total != 5 })
+    assert flaw == "The promise is broken after 0 1, 1 2, 0 2."
+    assert verdict(Count {}, { _, _ => false }) == "The promise is broken at the start."
+}
+
+test "a check says so when a game has more states than it can visit" {
+    assert verdict(Count { slip: .NothingEndsIt }, { _, _ => true }) == "There are too many states to visit."
+    assert (try explore([Count {}], [0u8, 1], { _, _ => true }, 8)) == .Ok(8)
+    assert (try explore([Count {}], [0u8, 1], { _, _ => true }, 7)) == .Err(.Endless)
+}
+
+test "a check says so when a moment never ends" {
+    let flaw = "Something is due at once, again and again,"
+    assert verdict(Count { slip: .AlwaysDue }, { _, _ => true }) == "$flaw after 0 1."
+    assert verdict(Count { slip: .AlwaysDue, total: 1 }, { _, _ => true }) == "$flaw at the start."
+}
+
+test "a check notices a player who is not told that the game is over" {
+    let flaw = verdict(Count { slip: .NobodyIsTold }, { _, _ => true })
+    assert flaw == "The game is over after 0 2, 1 2, and not every player is told."
+}
+
+test "a check notices rules that depend on something outside the state" {
+    let flaw = "The state is not always the same"
+    assert verdict(Count { slip: .ReadsAClock }, { _, _ => true }) == "$flaw after 0 1."
+    assert verdict(Count { slip: .ReadsAClock, total: 1 }, { _, _ => true }) == "$flaw at the start."
+}
+
+test "a check lets what is due happen, or somebody act first" {
+    assert check([Fuse {}], [0u8], { fuse, over => over == (fuse.cut || fuse.blown is .Some(_)) }) == 3
+    let flaw = try explore([Fuse {}], [0u8], { fuse, _ => fuse.blown is .None }, 100)
+    assert flaw is .Err(.Broken(way)) && way == "after tick"
+}
+
+test "a check begins once everything has happened that is due at the start" {
+    assert check([Fuse { blows: at(0) }], [0u8], { fuse, over => over && !fuse.cut }) == 1
+}
+
+test "a game goes on for as long as something is due, even if nobody can act" {
+    let nobody: Vec<u8> = []
+    assert check([Fuse {}], nobody, { fuse, over => over == fuse.blown.is_some() }) == 2
+}
+
+/// A clock that strikes when nobody has wound it for ten nanoseconds, and stops at the second stroke.
+@derive(Copy, Eq, Hash, Show) struct Clock { wound: Time = .{}, strokes: u8 = 0 }
+
+impl Players<u8, Clock, bool> for Clock {
+    fn view(clock: Clock, _who: u8) -> Option<Clock> { .Some(clock) }
+    fn choices(seen: Clock, offer: (bool) -> ()) { if seen.strokes < 2 { offer(true) } }
+    fn over(seen: Clock) -> bool { seen.strokes == 2 }
+}
+
+impl Rules<u8, bool> for Clock {
+    fn step(mut clock: Clock, act: Act<u8, bool>) { clock.wound = act.at }
+    fn due(clock: Clock) -> Option<Time> {
+        if clock.strokes < 2 { .Some(Time { ns: clock.wound.ns + 10 }) } else { .None }
+    }
+    fn tick(mut clock: Clock, at: Time) {
+        clock.wound = at
+        clock.strokes += 1
+    }
+}
+
+test "a check of a game that notes the time of each act comes to an end" {
+    assert check([Clock {}], [0u8], { clock, over => over == (clock.strokes == 2) }) == 3
+}
