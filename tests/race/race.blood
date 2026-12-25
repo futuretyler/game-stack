@@ -1,0 +1,83 @@
+/// Kills writers at work, then checks that their world kept every act it confirmed.
+namespace race
+
+/// Goes up by one with every act. An act names the total it saw, so one that came too late would show in the file.
+@derive(Copy, Eq, Show, std.Json) pub struct Tally { pub total: u64 = 0 }
+
+impl game.Players<u64, u64, u64> for Tally {
+    fn view(tally: Tally, _writer: u64) -> Option<u64> { .Some(tally.total) }
+    fn choices(total: u64, offer: (u64) -> ()) { offer(total) }
+    fn over(_total: u64) -> bool { false }
+}
+
+impl game.Rules<u64, u64> for Tally {
+    fn step(mut tally: Tally, _act: game.Act<u64, u64>) { tally.total += 1 }
+}
+
+@derive(cli.Command)
+priv struct Race {
+    @cli.Command(positional: true, help: "The file that holds the world")
+    file: str
+    @cli.Command(help: "Take part as this writer instead, until killed")
+    writer: Option<u64>
+}
+
+priv const WRITERS: u64 = 100
+priv const AT_ONCE: u64 = 4
+
+pub fn main() -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.Overflow, game.Damaged, game.Refusal } {
+    cli.run() { race: Race =>
+        match race.writer {
+            .Some(writer) => { write(race.file, writer)?; 0 }
+            .None => if judge(race.file)? { 0 } else { 1 }
+        }
+    }
+}
+
+/// Adds to the tally until killed. Says a total only once the world has the act.
+priv fn write(file: str, writer: u64)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    let world = game.world.World.open(file, Tally {})?
+    defer world.close()
+    while world.run()?.look(writer) is .Some(turn) {
+        world.answer(turn, turn.view) catch { game.Refusal.Stale => continue, e => fail e }
+        std.sys.Stdio.write_out("${turn.view}\n")?
+    }
+}
+
+/// Starts the writers, kills each after a moment, and compares what they said with what the world holds.
+priv fn judge(file: str) -> bool
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.Overflow, game.Damaged } {
+    let me = std.sys.Process.self_path()?
+    let writers: Vec<std.sys.Command> = []
+    for writer in 0..WRITERS {
+        let command = std.sys.command(me)
+        command.args = [file.clone(), "--writer", "$writer"]
+        command.timeout_ns = (20 + writer * 37 % 100) * 1_000_000
+        writers.push(move command)
+    }
+    let ends = std.sys.run_batch(writers, AT_ONCE)?
+    let world = game.world.World.open(file, Tally {})?
+    defer world.close()
+    let acts = world.run()?.acts()
+    let confirmed: u64 = 0
+    for writer in 0..WRITERS {
+        if !ends[writer].timed_out {
+            std.sys.Stdio.eprintln("Writer $writer stopped by itself. ${ends[writer].stderr}")
+            return false
+        }
+        for line in ends[writer].stdout.lines() {
+            let total: u64 = std.num.parse_u64(line)?
+            if total >= acts.len() || acts[total].by != writer {
+                std.sys.Stdio.eprintln("The world confirmed act $total to writer $writer, and does not have it.")
+                return false
+            }
+            confirmed += 1
+        }
+    }
+    std.sys.Stdio.write_out("Killed $WRITERS writers. The world kept all $confirmed acts it had confirmed.\n")?
+    true
+}

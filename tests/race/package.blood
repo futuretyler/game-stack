@@ -1,0 +1,9 @@
+/// A test with real processes: kills writers at work and checks that the world they shared lost nothing.
+Package {
+    name: "race"
+    entry: "race.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+    // There is no C here. It lets a test start a child and watch it trap.
+    ffi: Ffi {}
+    deps: [Dep { name: "game" }, Dep { name: "game.world", caps: [.Clock, .Fs] }]
+}

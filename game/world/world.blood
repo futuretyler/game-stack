@@ -1,0 +1,186 @@
+namespace game.world
+
+/// A game that outlives its players: a run in a file that any number of processes may share.
+///
+/// The file holds what the players did, and the system clock does the rest. So a world needs no process of its own:
+/// whoever comes next finds it as it would have become by then.
+///
+/// To act, a process locks the file, reads what is new, adds its line and flushes. Two can never both answer the same
+/// turn. A crash can leave an unfinished last line. Nobody was told about that one, and the next act replaces it.
+pub linear struct World<S, P, A> {
+    priv run: game.Run<S, P, A>
+    priv born: std.time.Timestamp
+    priv file: std.os.Fd
+    priv bytes_read: u64
+    priv lines_read: u64
+}
+
+/// Opens the world at `path`. If there is no such file, begins one there from `start`.
+pub fn World.open<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(path: str, move start: S) -> World<S, P, A>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    let file = std.sys.Fs.open(path, .ReadWrite) catch {
+        std.sys.IoError { kind: .NotFound, .. } => {
+            begin(path, move start)?
+            std.sys.Fs.open(path, .ReadWrite)?
+        }
+        e => fail e
+    }
+    errdefer std.sys.Fs.close_quiet(move file)
+    // Without this a power cut could still take the name of a new file, and every act in it.
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.parent(path) ?? "."))?
+    std.sys.Fs.lock(file, .Shared)?
+    let text = finished(file, 0)?
+    // Nobody else has to wait while a long game plays back.
+    std.sys.Fs.lock(file, .Unlock)?
+    let run: game.Run<S, P, A> = game.Run.decode(text)?
+    let born = run.born ?? { fail game.Damaged { line: 1 } }
+    World { run, born, file, bytes_read: text.len(), lines_read: std.bytes.count_byte(text, '\n') }
+}
+
+/// Puts a new world at `path`, unless somebody else is quicker. It appears there whole, so a file without a whole first
+/// line is not ours, and nothing ever writes over it.
+priv fn begin<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(path: str, move start: S) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    let run: game.Run<S, P, A> = game.Run.new(move start)
+    run.born = .Some(std.sys.Clock.wall())
+    let text = std.bytes.of_str(run.encode())
+    // A start that cannot be read back must not get into a file.
+    let _: game.Run<S, P, A> = game.Run.decode(text)?
+    let (draft, file) = std.sys.AtomicFile.create(path, 0o600)?.into_parts()
+    defer {
+        std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.remove_os(draft) ?? ()
+    }
+    append(file, 0, text)?
+    let named = try std.sys.Fs.link_os(draft, std.path.OsPath.from_str(path))
+    if named is .Err(e) && !(e.kind is .Exists) { fail e }
+}
+
+/// The game as it is now. Reads what others added, and lets the time pass.
+pub fn World.run<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(mut w: World<S, P, A>) -> view game.Run<S, P, A> from { w }
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    if std.sys.Fs.size(w.file)? != w.bytes_read {
+        std.sys.Fs.lock(w.file, .Shared)?
+        defer std.sys.Fs.lock(w.file, .Unlock) ?? ()
+        w.catch_up()?
+    }
+    w.pass_time()
+    w.run
+}
+
+/// Does `action` if `turn` still stands. Once this returns, the act is safe on the disk. If the disk fails or the
+/// process dies before that, the act may have happened all the same, so look again before you repeat it.
+pub fn World.answer<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    P: std.Json + std.Eq + std.Clone,
+    V: std.Eq,
+    A: std.Json + std.Eq,
+>(mut w: World<S, P, A>, turn: game.Turn<P, V, A>, move action: A)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    std.sys.Fs.lock(w.file, .Exclusive)?
+    defer std.sys.Fs.lock(w.file, .Unlock) ?? ()
+    w.catch_up()?
+    w.pass_time()
+    let before = w.run.now()
+    let acts = w.run.acts().len()
+    w.run.answer(turn, move action)?
+    let line = w.run.encode_since(acts)
+    // Replay the act from its line, as the others will: JSON may not carry it.
+    w.run.rewind(before)
+    w.run.extend(line) catch { game.Damaged { .. } => fail .Illegal }
+    append(w.file, w.bytes_read, line) catch { e => { w.run.rewind(before); fail e } }
+    w.bytes_read += line.len()
+    w.lines_read += 1
+}
+
+/// Waits until `player` has something to see that is not in `last`, or `patience` runs out. Returns the game as it is
+/// then. There is nothing to wait for once the game is over for them, or if they have acted since `last`.
+pub fn World.wait<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    P: std.Json + std.Eq + std.Clone,
+    V: std.Eq,
+    A: std.Json + std.Eq + std.Clone + std.Storable,
+>(
+    mut w: World<S, P, A>,
+    player: P,
+    last: Option<game.Turn<P, V, A>>,
+    patience: std.time.Duration,
+) -> view game.Run<S, P, A> from { w }
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    let timer = std.time.Timer.start()
+    loop {
+        let run = w.run()?
+        let now = run.look(player.clone())
+        let over = now is .Some(turn) && turn.over
+        let acted = last is .Some(turn) && run.acted_since(turn)
+        if now != last || over || acted || timer.elapsed_ns().to_i64() >= patience.ns { break }
+        std.time.sleep(BETWEEN_LOOKS)
+    }
+    w.run
+}
+
+// ponytail: asks for the file's size this often. If many seats wait on one machine, watch the file instead.
+priv const BETWEEN_LOOKS: std.time.Duration = std.time.millis(50)
+
+/// Lets go of the file. Nothing is left to save.
+pub fn World.close<S, P, A>(move w: World<S, P, A>) needs { std.sys.Fs } {
+    let World { file, .. } = move w
+    std.sys.Fs.close_quiet(move file)
+}
+
+/// Plays what others added. The caller holds the lock.
+priv fn World.catch_up<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(mut w: World<S, P, A>) needs { std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    if std.sys.Fs.size(w.file)? < w.bytes_read { fail game.Damaged { line: w.lines_read } }
+    let text = finished(w.file, w.bytes_read)?
+    w.run.extend(text) catch { game.Damaged { line } => fail game.Damaged { line: w.lines_read + line } }
+    w.bytes_read += text.len()
+    w.lines_read += std.bytes.count_byte(text, '\n')
+}
+
+priv fn World.pass_time<S: game.Rules<P, A> + std.Clone, P, A>(mut w: World<S, P, A>) needs { std.sys.Clock } {
+    w.run.advance(game.Time {}.after(std.time.between(w.born, std.sys.Clock.wall())))
+}
+
+/// The finished lines after `at`. A crash can cut the last line short, or lose the middle of it and leave zeros there.
+/// Text in JSON has no other zeros.
+priv fn finished(file: std.os.Fd, at: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = std.sys.Fs.read_exact_at(file, at, std.sys.Fs.size(file)?.saturating_sub(at))?
+    if std.bytes.rfind_byte(text, 0) is .Some(hole) && std.bytes.count_byte(text[hole..], '\n') == 1 {
+        text.truncate(hole)
+    }
+    text.truncate(if std.bytes.rfind_byte(text, '\n') is .Some(last) { last + 1 } else { 0 })
+    text
+}
+
+/// Writes `text` at `at`, to stay. If the disk fails, nobody has seen `text` yet, so it is removed.
+priv fn append(file: std.os.Fd, at: u64, text: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // This can only be a line that a crash left unfinished. After the next crash it could pass for a part of `text`.
+    if std.sys.Fs.size(file)? > at { cut(file, at)? }
+    errdefer cut(file, at) ?? ()
+    let _ = std.sys.Fs.write_at(file, at, text)?
+    std.sys.Fs.sync(file, .Stable)?
+}
+
+priv fn cut(file: std.os.Fd, at: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.truncate(file, at)?
+    std.sys.Fs.sync(file, .Stable)?
+}
