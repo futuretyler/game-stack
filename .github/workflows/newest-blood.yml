@@ -1,0 +1,41 @@
+# A new Blood can refuse the version that this workspace names. Then nobody new can build the engine. The other workflow
+# doesn't notice, because it installs the named version.
+name: newest Blood
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: A newcomer can build it
+            run: |
+              export BLOOD_TOOLCHAIN_AUTO=1
+              blood pkg fetch
+              blood build dice.main --release -o out/dice
+          - name: It works with the newest Blood
+            run: |
+              export BLOOD_TOOLCHAIN=local
+              blood pkg update
+              blood check
+              blood test
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the newest Blood
+        run: |
+          curl -fsSLO --retry 3 https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: ${{ matrix.run }}
