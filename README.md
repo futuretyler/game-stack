@@ -256,6 +256,8 @@ In a workspace, put `grants` and `toolchain` into `workspace.blood` instead. To 
 
 Blood builds C libraries too, so an engine in another language can use your game. Export a function like [`nim_play`](examples/web/web.blood). `blood guide ffi` has the details.
 
+You may use, change, and sell Game Stack under the [MIT license](LICENSE).
+
 ## Speed
 
 `blood bench game` measures the engine with [sixteen units on a grid](tests/toys/grid.blood). These are medians of five runs on an Apple M4 Pro in Low Power Mode.
