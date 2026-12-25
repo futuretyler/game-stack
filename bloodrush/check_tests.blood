@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 /// Two sides take turns adding one or two to a total until it is four. `slip` is a mistake in the rules.
 @derive(Copy, Eq, Hash, Show) struct Count { slip: Slip = .None, total: u64 = 0, side: u8 = 0 }

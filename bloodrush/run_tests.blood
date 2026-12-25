@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 priv const SIDES: [toys.Side; 2] = [toys.Side.Left, toys.Side.Right]
 

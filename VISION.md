@@ -1,14 +1,14 @@
-# Game Stack vision
+# Bloodrush vision
 
-Game Stack is a composable, agent-native game engine. A person, a script, and an AI agent can play in the same game. The rules don't know which of them is playing. A game can run without AI, and without a display.
+Bloodrush is a composable, agent-native game engine. A person, a script, and an AI agent can play in the same game. The rules don't know which of them is playing. A game can run without AI, and without a display.
 
 ## One owner of the state
 
 A game defines its state and its rules. One system checks each action against the state as it is now, and carries it out if the action is open to that player.
 
-With Game Stack as the engine, live play and replay use the same function. You can stop at any moment, look at the state, and try another action from there. The start and the acts hold everything that affects the result.
+With Bloodrush as the engine, live play and replay use the same function. You can stop at any moment, look at the state, and try another action from there. The start and the acts hold everything that affects the result.
 
-An engine that keeps its own state can use Game Stack to ask a player. Game Stack shows the player their view and judges the answer. The other engine makes the final check and applies the action.
+An engine that keeps its own state can use Bloodrush to ask a player. Bloodrush shows the player their view and judges the answer. The other engine makes the final check and applies the action.
 
 ## Everyone sees only their own view
 
@@ -28,6 +28,6 @@ The core has no dependencies and is granted no access to the host. The shared wo
 - A display reads the state and can't change it.
 - An application chooses where its files go, how time passes in a run, and who plays.
 
-Game Stack borrows [Rat Stack's removal test](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md). Remove a part and verify that the remaining parts still work and the removed behavior is gone.
+Bloodrush borrows [Rat Stack's removal test](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md). Remove a part and verify that the remaining parts still work and the removed behavior is gone.
 
 See [what the engine promises](SPEC.md) and [how to use it](README.md).

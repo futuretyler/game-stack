@@ -3,7 +3,7 @@ namespace dice
 fn bid(count: u8, face: u8) -> Move { .Raise(Bid { count, face }) }
 
 test "whoever calls a bid that is too high wins, and sees both dice" {
-    let run: game.Run<Table, Side, Move> = game.Run.new(Table { left: 2, right: 5 })
+    let run: bloodrush.Run<Table, Side, Move> = bloodrush.Run.new(Table { left: 2, right: 5 })
     run.act(.Left, bid(1, 5))?
     run.act(.Right, bid(2, 5))?
     assert (try run.act(.Left, bid(2, 4))) is .Err(.Illegal)
@@ -15,7 +15,7 @@ test "whoever calls a bid that is too high wins, and sees both dice" {
 }
 
 test "each turn has ten minutes of its own" {
-    let run: game.Run<Table, Side, Move> = game.Run.new(Table { left: 2, right: 5 })
+    let run: bloodrush.Run<Table, Side, Move> = bloodrush.Run.new(Table { left: 2, right: 5 })
     let almost = std.time.seconds(599)
     run.advance(run.now().after(almost))
     run.act(.Left, bid(1, 2))?
@@ -29,9 +29,9 @@ test "each turn has ten minutes of its own" {
 test "however the sides play, and however long they take, somebody wins and only then are the dice shown" {
     let deals = [Table { left: i % 6 + 1, right: i / 6 + 1 } for i in 0u8..36]
     let sides = [Side.Left, Side.Right]
-    let states = game.check(deals, sides) { table, over =>
+    let states = bloodrush.check(deals, sides) { table, over =>
         sides.all { side =>
-            game.look(table, side) is .Some(turn) && turn.over == over && turn.view.their_die.is_some() == over
+            bloodrush.look(table, side) is .Some(turn) && turn.over == over && turn.view.their_die.is_some() == over
         }
     }
     // By hand: each deal has 24 open tables, and as many where time ran out. Calling a true bid adds two, and calling

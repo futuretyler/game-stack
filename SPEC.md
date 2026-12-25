@@ -1,4 +1,4 @@
-# What Game Stack promises
+# What Bloodrush promises
 
 `blood test --list` prints each behavior of the engine as a sentence, and each sentence is a test. This page has the promises behind them, what the engine asks of you, and its limits.
 
@@ -8,8 +8,8 @@
 2. **What a player is told depends only on their view and on what they did.** That holds for the choices, a refusal, and the end of a wait. Change a hidden fact, and they stay the same. An agent is also told how long the game has gone on, in whole seconds.
 3. **An answer counts once, and only while its turn stands.** A turn stands if its player has not acted since and their view is still the same. With `also_stands`, a game can let an answer count although the view has changed.
 4. **A confirmed act is never lost.** A world confirms an act when `answer` returns without an error. The act is on the disk by then, and no crash, kill, or power cut takes it back. If two processes answer the same turn, only the first answer counts. An act that was cut off before that may or may not have happened, so look again before you repeat it.
-5. **A file that these rules would not have written is refused, and left alone.** The error names the first line that is wrong. There are two exceptions. An unfinished last line, or one with a zero byte in it, looks like an act that a crash cut short. A world drops it, and the next act replaces it. The second exception is the start, which is the first state of the game. No rule checks it, and anybody can write a false start with a digest that matches. If you don't trust a file, check its start yourself with `run.at(game.Time {})`.
-6. **The rules are given no clock, file, network, or random number.** In Blood, the signature of a function names what it needs from the host, and the signatures of `step` and `tick` name nothing. But a few of Blood's functions read a clock without naming it, such as `std.perf.now_ns()`. `game.check` makes every change twice and compares the two states. It finds a rule that uses such a clock if the states differ.
+5. **A file that these rules would not have written is refused, and left alone.** The error names the first line that is wrong. There are two exceptions. An unfinished last line, or one with a zero byte in it, looks like an act that a crash cut short. A world drops it, and the next act replaces it. The second exception is the start, which is the first state of the game. No rule checks it, and anybody can write a false start with a digest that matches. If you don't trust a file, check its start yourself with `run.at(bloodrush.Time {})`.
+6. **The rules are given no clock, file, network, or random number.** In Blood, the signature of a function names what it needs from the host, and the signatures of `step` and `tick` name nothing. But a few of Blood's functions read a clock without naming it, such as `std.perf.now_ns()`. `bloodrush.check` makes every change twice and compares the two states. It finds a rule that uses such a clock if the states differ.
 
 ## What it asks of you
 
@@ -24,7 +24,7 @@
 
 ## Engines that keep their own state
 
-Such an engine implements `Players` and asks with `game.look`. These rules are for its side.
+Such an engine implements `Players` and asks with `bloodrush.look`. These rules are for its side.
 
 1. Show the turn, and nothing else, to whoever decides. It holds the player, their view, and their choices.
 2. An answer changes nothing until your engine carries it out.
@@ -42,9 +42,9 @@ Such an engine implements `Players` and asks with `game.look`. These rules are f
 - **Opening a world plays it from the start.** A world that ticks sixty times a second also has to make up for every tick that nobody saw.
 - **Nothing else may write to the file.** A process that has it open notices when a new line is wrong. It also notices when the file gets shorter, but it can't say which line is missing. It doesn't read old lines again, and it can't tell that another file has taken the name.
 - **A process killed while it begins a world can leave a draft in the same folder.** The name looks like `.table.jsonl.blood-tmp-123-1`. You can delete it.
-- **A world needs a file it can write.** Read a finished one with `game.Run.decode`. A recording can become a world only if you set `run.born` before you encode it.
+- **A world needs a file it can write.** Read a finished one with `bloodrush.Run.decode`. A recording can become a world only if you set `run.born` before you encode it.
 - **A turn doesn't know which game it came from.** Drop old turns when you begin a new game or call `run.rewind`. After that, an old answer can count, or be refused, for no reason that its player can see.
 - **A mistake in your rules stops the program.** If `step` or `tick` fails, such as on an overflow, the file of a world stays as it was. Correct the rule, and the world goes on.
 - **An agent's seat does one thing at a time.** While it waits, for up to 50 seconds, it hears nothing else from the client.
-- **`game.check` is for small games.** It keeps each state in memory and gives up at a million. It doesn't try what only `also_allows` permits, and acts take no time in it.
-- **Blood decides where this runs.** That is macOS 15 or later on Apple Silicon, and Linux on x86-64 and arm64. The core, `game`, also runs as WebAssembly.
+- **`bloodrush.check` is for small games.** It keeps each state in memory and gives up at a million. It doesn't try what only `also_allows` permits, and acts take no time in it.
+- **Blood decides where this runs.** That is macOS 15 or later on Apple Silicon, and Linux on x86-64 and arm64. The core, `bloodrush`, also runs as WebAssembly.

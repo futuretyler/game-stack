@@ -4,14 +4,14 @@ namespace race
 /// Goes up by one with every act. An act names the total it saw, so one that came too late would show in the file.
 @derive(Copy, Eq, Show, std.Json) pub struct Tally { pub total: u64 = 0 }
 
-impl game.Players<u64, u64, u64> for Tally {
+impl bloodrush.Players<u64, u64, u64> for Tally {
     fn view(tally: Tally, _writer: u64) -> Option<u64> { .Some(tally.total) }
     fn choices(total: u64, offer: (u64) -> ()) { offer(total) }
     fn over(_total: u64) -> bool { false }
 }
 
-impl game.Rules<u64, u64> for Tally {
-    fn step(mut tally: Tally, _act: game.Act<u64, u64>) { tally.total += 1 }
+impl bloodrush.Rules<u64, u64> for Tally {
+    fn step(mut tally: Tally, _act: bloodrush.Act<u64, u64>) { tally.total += 1 }
 }
 
 @derive(cli.Command)
@@ -27,7 +27,7 @@ priv const AT_ONCE: u64 = 4
 
 pub fn main() -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { std.Malformed, std.Overflow, game.Refusal } {
+    fails { std.Malformed, std.Overflow, bloodrush.Refusal } {
     cli.run() { race: Race =>
         try {
             match race.writer {
@@ -35,7 +35,7 @@ pub fn main() -> u8
                 .None => if judge(race.file)? { 0 } else { 1 }
             }
         } catch {
-            game.Damaged { line } => { std.sys.Stdio.eprintln("Line $line of ${race.file} is damaged."); 1 }
+            bloodrush.Damaged { line } => { std.sys.Stdio.eprintln("Line $line of ${race.file} is damaged."); 1 }
             std.sys.IoError { kind, path } => {
                 std.sys.Stdio.eprintln("${std.sys.io(kind, path).with_path(race.file)}")
                 1
@@ -47,11 +47,11 @@ pub fn main() -> u8
 
 /// Adds to the tally until killed. Says a total only once the world has the act.
 priv fn write(file: str, writer: u64)
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, game.Damaged, game.Refusal } {
-    let world = game.world.World.open(file, Tally {})?
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
+    let world = bloodrush.world.World.open(file, Tally {})?
     defer world.close()
     while world.run()?.look(writer) is .Some(turn) {
-        world.answer(turn, turn.view) catch { game.Refusal.Stale => continue, e => fail e }
+        world.answer(turn, turn.view) catch { bloodrush.Refusal.Stale => continue, e => fail e }
         std.sys.Stdio.write_out("${turn.view}\n")?
     }
 }
@@ -59,7 +59,7 @@ priv fn write(file: str, writer: u64)
 /// Starts the writers, kills each after a moment, and compares what they said with what the world holds.
 priv fn judge(file: str) -> bool
     needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { std.sys.IoError, std.Malformed, std.Overflow, game.Damaged } {
+    fails { std.sys.IoError, std.Malformed, std.Overflow, bloodrush.Damaged } {
     let me = std.sys.Process.self_path()?
     let writers: Vec<std.sys.Command> = []
     for writer in 0..WRITERS {
@@ -69,7 +69,7 @@ priv fn judge(file: str) -> bool
         writers.push(move command)
     }
     let ends = std.sys.run_batch(writers, AT_ONCE)?
-    let world = game.world.World.open(file, Tally {})?
+    let world = bloodrush.world.World.open(file, Tally {})?
     defer world.close()
     let acts = world.run()?.acts()
     let confirmed: u64 = 0

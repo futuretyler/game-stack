@@ -1,5 +1,5 @@
 /// A game engine for people, scripts and AI agents.
-namespace game
+namespace bloodrush
 
 /// What each player of a game sees and may do: `P` says who is asking, `V` is what they see, and `A` is an action.
 ///

@@ -9,7 +9,7 @@ namespace nim
 /// What one side sees.
 @derive(Copy, Eq, Show, std.Json) pub struct Seen { pub sticks: u64, pub your_turn: bool }
 
-impl game.Players<Side, Seen, u64> for Pile {
+impl bloodrush.Players<Side, Seen, u64> for Pile {
     fn view(pile: Pile, you: Side) -> Option<Seen> { .Some(Seen { sticks: pile.sticks, your_turn: pile.turn == you }) }
     fn choices(seen: Seen, offer: (u64) -> ()) {
         if seen.your_turn { for n in 1..=std.num.min(3, seen.sticks) { offer(n) } }
@@ -17,8 +17,8 @@ impl game.Players<Side, Seen, u64> for Pile {
     fn over(seen: Seen) -> bool { seen.sticks == 0 }
 }
 
-impl game.Rules<Side, u64> for Pile {
-    fn step(mut pile: Pile, act: game.Act<Side, u64>) {
+impl bloodrush.Rules<Side, u64> for Pile {
+    fn step(mut pile: Pile, act: bloodrush.Act<Side, u64>) {
         pile.sticks -= act.action
         pile.turn = if act.by is .Left { .Right } else { .Left }
     }

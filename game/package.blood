@@ -1,2 +1,0 @@
-/// The engine: rules, runs, recordings and a checker.
-Package { name: "game", version: "0.1.0", caps: [], test_deps: [Dep { name: "toys" }] }

@@ -3,13 +3,13 @@ namespace race
 /// A game where something is always due at once.
 @derive(Copy) struct Stuck {}
 
-impl game.Rules<u8, u8> for Stuck {
-    fn step(mut _stuck: Stuck, _act: game.Act<u8, u8>) {}
-    fn due(_stuck: Stuck) -> Option<game.Time> { .Some(.{}) }
+impl bloodrush.Rules<u8, u8> for Stuck {
+    fn step(mut _stuck: Stuck, _act: bloodrush.Act<u8, u8>) {}
+    fn due(_stuck: Stuck) -> Option<bloodrush.Time> { .Some(.{}) }
 }
 
 test "a program stops when a moment of its game never ends" {
     provide { std.test.TrapChild } {
-        std.test.expect_trap({ => let _: game.Run<Stuck, u8, u8> = game.Run.new(Stuck {}) })
+        std.test.expect_trap({ => let _: bloodrush.Run<Stuck, u8, u8> = bloodrush.Run.new(Stuck {}) })
     }
 }

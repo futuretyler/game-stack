@@ -19,7 +19,7 @@ pub fn Table.deal(numbers: u8) -> Table {
 
 pub fn Side.index(side: Side) -> u64 { if side is .Left { 0 } else { 1 } }
 
-impl game.Players<Side, Seen, u8> for Table {
+impl bloodrush.Players<Side, Seen, u8> for Table {
     fn view(table: Table, side: Side) -> Option<Seen> {
         let i = side.index()
         .Some(Seen { hand: table.hands[i], bid: table.bids[i], scores: table.scores.clone() })
@@ -31,8 +31,8 @@ impl game.Players<Side, Seen, u8> for Table {
     fn over(seen: Seen) -> bool { seen.hand == 0 && seen.bid is .None }
 }
 
-impl game.Rules<Side, u8> for Table {
-    fn step(mut table: Table, bid: game.Act<Side, u8>) {
+impl bloodrush.Rules<Side, u8> for Table {
+    fn step(mut table: Table, bid: bloodrush.Act<Side, u8>) {
         let i = bid.by.index()
         table.hands[i] ^= 1u8 << bid.action
         table.bids[i] = .Some(bid.action)

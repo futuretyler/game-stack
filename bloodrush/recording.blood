@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 /// This line is not what these rules would have written.
 @derive(Copy, Eq, Show)

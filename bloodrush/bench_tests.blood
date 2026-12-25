@@ -1,6 +1,6 @@
-/// Run with `blood bench game`. A step of `replay_n` or `act_n` handles `N` acts, and one of `encode_1000` or
+/// Run with `blood bench bloodrush`. A step of `replay_n` or `act_n` handles `N` acts, and one of `encode_1000` or
 /// `decode_1000` a thousand.
-namespace game
+namespace bloodrush
 
 priv const N: u64 = 100_000
 

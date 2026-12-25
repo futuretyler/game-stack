@@ -16,7 +16,7 @@ pub fn shift(i: u64) -> (u8, Shift) {
     ((i % 16).to_u8(), Shift { dx: (i % 3).to_i8() - 1, dy: ((i >> 2) % 3).to_i8() - 1 })
 }
 
-impl game.Players<u8, Grid, Shift> for Grid {
+impl bloodrush.Players<u8, Grid, Shift> for Grid {
     fn view(grid: Grid, unit: u8) -> Option<Grid> { if unit < 16 { .Some(grid.clone()) } else { .None } }
     fn choices(_seen: Grid, offer: (Shift) -> ()) {
         for dx in -1i8..=1 { for dy in -1i8..=1 { offer(Shift { dx, dy }) } }
@@ -24,9 +24,9 @@ impl game.Players<u8, Grid, Shift> for Grid {
     fn over(_seen: Grid) -> bool { false }
 }
 
-impl game.Rules<u8, Shift> for Grid {
+impl bloodrush.Rules<u8, Shift> for Grid {
     @overflow(wrap)
-    fn step(mut grid: Grid, act: game.Act<u8, Shift>) {
+    fn step(mut grid: Grid, act: bloodrush.Act<u8, Shift>) {
         let i = act.by.to_u64()
         grid.units[i].x += act.action.dx.to_i32()
         grid.units[i].y += act.action.dy.to_i32()

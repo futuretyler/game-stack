@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 /// A game in progress: how it stands, and every act that led there.
 ///

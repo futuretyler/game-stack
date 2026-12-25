@@ -19,7 +19,7 @@ pub struct Table {
     pub bid: Option<Bid> = .None
     pub turn: Side = .Left
     /// When this turn began.
-    pub since: game.Time = .{}
+    pub since: bloodrush.Time = .{}
     pub winner: Option<Side> = .None
 }
 
@@ -32,7 +32,7 @@ pub struct Seen {
     pub bid: Option<Bid>
     pub your_turn: bool
     /// When whoever has the turn runs out of time.
-    pub turn_ends: Option<game.Time>
+    pub turn_ends: Option<bloodrush.Time>
     /// Known once the game is over.
     pub you_won: Option<bool>
 }
@@ -52,7 +52,7 @@ fn Bid.holds(bid: Bid, table: Table) -> bool {
     if bid.count == 1 { left || right } else { left && right }
 }
 
-impl game.Players<Side, Seen, Move> for Table {
+impl bloodrush.Players<Side, Seen, Move> for Table {
     fn view(table: Table, you: Side) -> Option<Seen> {
         let (yours, theirs) = if you is .Left { (table.left, table.right) } else { (table.right, table.left) }
         let over = table.winner.is_some()
@@ -80,8 +80,8 @@ impl game.Players<Side, Seen, Move> for Table {
     fn over(seen: Seen) -> bool { seen.you_won.is_some() }
 }
 
-impl game.Rules<Side, Move> for Table {
-    fn step(mut table: Table, act: game.Act<Side, Move>) {
+impl bloodrush.Rules<Side, Move> for Table {
+    fn step(mut table: Table, act: bloodrush.Act<Side, Move>) {
         match act.action {
             .Raise(bid) => { table.bid = .Some(bid) }
             .Liar => {
@@ -93,9 +93,9 @@ impl game.Rules<Side, Move> for Table {
         table.since = act.at
     }
 
-    fn due(table: Table) -> Option<game.Time> {
+    fn due(table: Table) -> Option<bloodrush.Time> {
         if table.winner is .None { .Some(table.since.after(PATIENCE)) } else { .None }
     }
 
-    fn tick(mut table: Table, _at: game.Time) { table.winner = .Some(table.turn.other()) }
+    fn tick(mut table: Table, _at: bloodrush.Time) { table.winner = .Some(table.turn.other()) }
 }

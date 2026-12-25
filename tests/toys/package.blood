@@ -1,2 +1,2 @@
 /// Neutral games for the tests and benchmarks. Nothing ships from here.
-Package { name: "toys", caps: [], deps: [Dep { name: "game" }] }
+Package { name: "toys", caps: [], deps: [Dep { name: "bloodrush" }] }

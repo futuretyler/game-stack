@@ -6,7 +6,7 @@ pub struct Garden {
     pub height: u64 = 0
     pub water: u64 = 0
     /// When it last grew, or was watered while dry.
-    pub since: game.Time = .{}
+    pub since: bloodrush.Time = .{}
     pub said: Vec<str> = []
 }
 
@@ -15,7 +15,7 @@ pub enum Chore { Water, Say { text: str } }
 
 pub const HOUR: std.time.Duration = std.time.seconds(3600)
 
-impl game.Players<str, Garden, Chore> for Garden {
+impl bloodrush.Players<str, Garden, Chore> for Garden {
     fn view(garden: Garden, _who: str) -> Option<Garden> { .Some(garden.clone()) }
     fn choices(seen: Garden, offer: (Chore) -> ()) { if seen.water < 3 { offer(.Water) } }
     fn over(_seen: Garden) -> bool { false }
@@ -24,8 +24,8 @@ impl game.Players<str, Garden, Chore> for Garden {
     fn also_stands(asked: Garden, now: Garden) -> bool { now.water <= asked.water }
 }
 
-impl game.Rules<str, Chore> for Garden {
-    fn step(mut garden: Garden, act: game.Act<str, Chore>) {
+impl bloodrush.Rules<str, Chore> for Garden {
+    fn step(mut garden: Garden, act: bloodrush.Act<str, Chore>) {
         match act.action {
             .Water => {
                 if garden.water == 0 { garden.since = act.at }
@@ -34,10 +34,10 @@ impl game.Rules<str, Chore> for Garden {
             .Say(text) => garden.said.push(text.clone())
         }
     }
-    fn due(garden: Garden) -> Option<game.Time> {
+    fn due(garden: Garden) -> Option<bloodrush.Time> {
         if garden.water == 0 { .None } else { .Some(garden.since.after(HOUR)) }
     }
-    fn tick(mut garden: Garden, at: game.Time) {
+    fn tick(mut garden: Garden, at: bloodrush.Time) {
         garden.height += 1
         garden.water -= 1
         garden.since = at

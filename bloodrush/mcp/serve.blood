@@ -1,13 +1,13 @@
-namespace game.mcp
+namespace bloodrush.mcp
 
 priv struct Seat<P, V, A> {
     player: P
     /// What the client was shown last.
-    turn: Option<game.Turn<P, V, A>> = .None
+    turn: Option<bloodrush.Turn<P, V, A>> = .None
     /// Goes up when the client acts or has something new to see. It must not go up otherwise, because that would give
     /// away that something happened out of its sight.
     number: u64 = 0
-    now: game.Time = .{}
+    now: bloodrush.Time = .{}
 }
 
 @derive(Copy, std.Json) @std.Json(deny_unknown_fields)
@@ -23,7 +23,7 @@ priv struct Seen {
     @std.Json(raw) view: str
     @std.Json(raw) choices: str
     over: bool
-    now: game.Time
+    now: bloodrush.Time
 }
 
 priv const LOOK: str = """
@@ -75,11 +75,11 @@ priv fn tools() -> mcp.Catalog fails { mcp.Error } {
 /// If your program prints to standard output after this, call `std.sys.Process.ignore_sigpipe()` first. Otherwise the
 /// system kills it if the client is gone.
 pub fn serve<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
     V: std.Json + std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut world: game.world.World<S, P, A>, move player: P, move config: mcp.Session.Config)
+>(mut world: bloodrush.world.World<S, P, A>, move player: P, move config: mcp.Session.Config)
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { mcp.Error, mcp.stdio.Error } {
     let client = mcp.Session.new(move config, tools()?)?
     let runner = mcp.stdio.Runner.new()
@@ -91,11 +91,11 @@ pub fn serve<
 
 /// A refusal shows the game too, so that the next call can be right.
 priv fn Seat.reply<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
     V: std.Json + std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut seat: Seat<P, V, A>, mut world: game.world.World<S, P, A>, call: mcp.Tool.Call) -> mcp.Tool.Result
+>(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, call: mcp.Tool.Call) -> mcp.Tool.Result
     needs { std.sys.Clock, std.sys.Fs } fails { mcp.Error } {
     let refused: Option<str> = try {
         let why = seat.follow(mut world, call)?
@@ -104,7 +104,7 @@ priv fn Seat.reply<
     } catch {
         // The seat stays. The client can say what is wrong, and somebody may put it right. It is not told which line,
         // because that would give away how many acts it has not seen.
-        game.Damaged { .. } => .Some("The game's file is damaged. This is an old view, and nobody can play on.")
+        bloodrush.Damaged { .. } => .Some("The game's file is damaged. This is an old view, and nobody can play on.")
         e => .Some("The game's file is out of reach: $e. This is an old view, so look again before you act.")
     }
     let status = if refused is .Some(_) { mcp.Tool.Status.Error } else { mcp.Tool.Status.Ok }
@@ -114,12 +114,12 @@ priv fn Seat.reply<
 
 /// Does what a call asks, or says why not.
 priv fn Seat.follow<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut seat: Seat<P, V, A>, mut world: game.world.World<S, P, A>, call: mcp.Tool.Call) -> Option<str>
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+>(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, call: mcp.Tool.Call) -> Option<str>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     if call.name == "look" {
         let look: Look = call.decode() catch { bad => return .Some("Bad arguments: ${bad.format()}.") }
         seat.look(mut world, look.wait)?
@@ -128,8 +128,9 @@ priv fn Seat.follow<
             bad => unquoted<A>(call) ?? { return .Some("Bad arguments: ${bad.format()}.") }
         }
         seat.act(mut world, act) catch {
-            game.Refusal.Stale => return .Some("That turn is over, so nothing happened. Choose again from this one.")
-            game.Refusal.Illegal =>
+            bloodrush.Refusal.Stale =>
+                return .Some("That turn is over, so nothing happened. Choose again from this one.")
+            bloodrush.Refusal.Illegal =>
                 return .Some("That is not open to you, so nothing happened. Choose again, or look with a wait.")
             e => fail e
         }
@@ -145,29 +146,29 @@ priv fn unquoted<A: std.Json>(call: mcp.Tool.Call) -> Option<Act<A>> {
 }
 
 priv fn Seat.look<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone,
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut seat: Seat<P, V, A>, mut world: game.world.World<S, P, A>, wait: u64)
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+>(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, wait: u64)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     let game = world.wait(seat.player, seat.turn, std.time.seconds(std.num.min(wait, MAX_WAIT).to_i64()))?
     let turn = game.look(seat.player.clone())
     if turn != seat.turn { seat.number += 1 }
     seat.turn = move turn
     // A finer clock could give away an act out of the client's sight.
-    seat.now = game.Time { ns: game.now().ns / SECOND * SECOND }
+    seat.now = bloodrush.Time { ns: game.now().ns / SECOND * SECOND }
 }
 
 priv const SECOND: u64 = 1_000_000_000
 
 priv fn Seat.act<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut seat: Seat<P, V, A>, mut world: game.world.World<S, P, A>, act: Act<A>)
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+>(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, act: Act<A>)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
     if act.turn != seat.number { fail .Stale }
     world.answer(seat.turn ?? { fail .Stale }, act.action.clone())?
     seat.number += 1

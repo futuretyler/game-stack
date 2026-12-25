@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 /// Plays a small game through every choice it offers, and counts the states it meets.
 ///

@@ -24,21 +24,21 @@ choices, look with a wait of 50.
 
 pub fn main() -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
-    fails { std.os.Errno, std.Malformed, std.io.TooLong, game.Refusal, mcp.Error, mcp.stdio.Error } {
+    fails { std.os.Errno, std.Malformed, std.io.TooLong, bloodrush.Refusal, mcp.Error, mcp.stdio.Error } {
     cli.run() { seat: Seat =>
         try {
-            let world = game.world.World.open(seat.table, Table { left: roll()?, right: roll()? })?
+            let world = bloodrush.world.World.open(seat.table, Table { left: roll()?, right: roll()? })?
             defer world.close()
             if seat.who is .Agent {
                 let config = mcp.Session.Config.new("dice", "0.1.0")
                 config.instructions = .Some(HOW)
-                game.mcp.serve(mut world, seat.side, move config)?
+                bloodrush.mcp.serve(mut world, seat.side, move config)?
             } else {
                 play(mut world, seat)?
             }
             0
         } catch {
-            game.Damaged { line } => {
+            bloodrush.Damaged { line } => {
                 std.sys.Stdio.eprintln("Line $line of ${seat.table} is not from a game of liar's dice.")
                 1
             }
@@ -51,9 +51,9 @@ pub fn main() -> u8
     }
 }
 
-priv fn play(mut world: game.world.World<Table, Side, Move>, seat: Seat)
+priv fn play(mut world: bloodrush.world.World<Table, Side, Move>, seat: Seat)
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
-    fails { std.sys.IoError, std.Malformed, std.io.TooLong, game.Damaged, game.Refusal } {
+    fails { std.sys.IoError, std.Malformed, std.io.TooLong, bloodrush.Damaged, bloodrush.Refusal } {
     let typed = std.io.StdinLineReader.new(std.io.Options.default())
     while world.run()?.look(seat.side) is .Some(turn) {
         if turn.view.you_won is .Some(won) {
@@ -66,20 +66,20 @@ priv fn play(mut world: game.world.World<Table, Side, Move>, seat: Seat)
             continue
         }
         let choice = if seat.who is .Script { script(turn) } else { person(turn, mut typed)? ?? { return } }
-        world.answer(turn, choice) catch { game.Refusal.Stale => continue, e => fail e }
+        world.answer(turn, choice) catch { bloodrush.Refusal.Stale => continue, e => fail e }
     }
 }
 
 priv fn roll() -> u8 needs { std.sys.Random } fails { std.os.Errno } { std.rand.below(6)?.to_u8() + 1 }
 
 /// Bids on its own die, or calls liar if it cannot.
-priv fn script(turn: game.Turn<Side, Seen, Move>) -> Move {
+priv fn script(turn: bloodrush.Turn<Side, Seen, Move>) -> Move {
     let bid = Move.Raise(Bid { count: 1, face: turn.view.your_die })
     if turn.choices.contains(bid) { bid } else { turn.choices[turn.choices.len() - 1] }
 }
 
 /// Reads the number of a choice, or `.None` when the person has left.
-priv fn person(turn: game.Turn<Side, Seen, Move>, mut typed: std.io.StdinLineReader) -> Option<Move>
+priv fn person(turn: bloodrush.Turn<Side, Seen, Move>, mut typed: std.io.StdinLineReader) -> Option<Move>
     needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.io.TooLong } {
     std.sys.Stdio.eprintln(table(turn.view))
     for i in 0..turn.choices.len() { std.sys.Stdio.eprintln("  $i  ${words(turn.choices[i])}") }

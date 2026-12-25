@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 /// A finished table of bids: every number played, in an order that lets both sides score.
 fn played() -> Run<toys.Table, toys.Side, u8> fails { Refusal } {

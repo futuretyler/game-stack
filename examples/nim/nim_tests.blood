@@ -1,7 +1,7 @@
 namespace nim
 
 test "a game of nim" {
-    let run: game.Run<Pile, Side, u64> = game.Run.new(Pile { sticks: 6 })
+    let run: bloodrush.Run<Pile, Side, u64> = bloodrush.Run.new(Pile { sticks: 6 })
     run.act(.Left, 2)?
     let turn = run.look(.Right) ?? { assert false }
     assert turn.view == Seen { sticks: 4, your_turn: true }
@@ -10,12 +10,12 @@ test "a game of nim" {
     // The same answer again comes too late.
     assert (try run.answer(turn, 3)) is .Err(.Stale)
     // Any earlier moment is still there. Each act took a nanosecond.
-    assert run.at(game.Time { ns: 1 }).sticks == 4
+    assert run.at(bloodrush.Time { ns: 1 }).sticks == 4
     // The whole run as text, and back.
-    let copy: game.Run<Pile, Side, u64> = game.Run.decode(run.encode())?
+    let copy: bloodrush.Run<Pile, Side, u64> = bloodrush.Run.decode(run.encode())?
     assert copy.state() == run.state()
 }
 
 test "every game of nim ends with the last stick" {
-    assert game.check([Pile { sticks: 6 }], [Side.Left, .Right]) { pile, over => over == (pile.sticks == 0) } == 12
+    assert bloodrush.check([Pile { sticks: 6 }], [Side.Left, .Right]) { pile, over => over == (pile.sticks == 0) } == 12
 }

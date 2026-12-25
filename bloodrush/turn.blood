@@ -1,4 +1,4 @@
-namespace game
+namespace bloodrush
 
 /// What one player sees and may do. Show it to whoever decides, and keep it for the answer.
 pub struct Turn<P, V, A> {

@@ -4,8 +4,8 @@ Package {
     entry: "dice.main"
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
     deps: [
-        Dep { name: "game" }
-        Dep { name: "game.mcp", caps: [.Clock, .Fs, .Stdio] }
-        Dep { name: "game.world", caps: [.Clock, .Fs] }
+        Dep { name: "bloodrush" }
+        Dep { name: "bloodrush.mcp", caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "bloodrush.world", caps: [.Clock, .Fs] }
     ]
 }

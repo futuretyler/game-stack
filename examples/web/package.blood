@@ -1,2 +1,7 @@
 /// Nim in a web page. The rules run there as WebAssembly.
-Package { name: "web", caps: [], deps: [Dep { name: "game" }, Dep { name: "nim" }], ffi: Ffi { symbols: ["nim_play"] } }
+Package {
+    name: "web"
+    caps: []
+    deps: [Dep { name: "bloodrush" }, Dep { name: "nim" }]
+    ffi: Ffi { symbols: ["nim_play"] }
+}

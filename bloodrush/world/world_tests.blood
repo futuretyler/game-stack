@@ -1,23 +1,24 @@
-namespace game.world
+namespace bloodrush.world
 
 fn open(path: str) -> World<toys.Table, toys.Side, u8>
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     World.open(path, toys.Table.deal(4))?
 }
 
-fn look(mut world: World<toys.Table, toys.Side, u8>, side: toys.Side) -> game.Turn<toys.Side, toys.Seen, u8>
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+fn look(mut world: World<toys.Table, toys.Side, u8>, side: toys.Side) -> bloodrush.Turn<toys.Side, toys.Seen, u8>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     world.run()?.look(side) ?? { assert false }
 }
 
 fn bid(mut world: World<toys.Table, toys.Side, u8>, side: toys.Side, number: u8)
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
     let turn = look(mut world, side)?
     world.answer(turn, number)?
 }
 
 /// Leaves a world at `path` where each side has bid once and left has won the round.
-fn play_round(path: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+fn play_round(path: str)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
     let world = open(path)?
     defer world.close()
     bid(mut world, .Left, 3)?
@@ -25,13 +26,13 @@ fn play_round(path: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoE
 }
 
 fn garden(start: toys.Garden = .{}) -> World<toys.Garden, str, toys.Chore>
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     World.open("garden.jsonl", start.clone())?
 }
 
 /// Ann does `chore`, whatever she sees.
 fn does(mut world: World<toys.Garden, str, toys.Chore>, move chore: toys.Chore)
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
     let turn = world.run()?.look("Ann") ?? { assert false }
     world.answer(turn, move chore)?
 }
@@ -61,7 +62,7 @@ test "only the first answer to a turn counts" {
         bid(mut ours, .Left, 3)?
         let before = std.sys.Fs.read("table.jsonl")?
         let stale = false
-        theirs.answer(turn, 0) catch { game.Refusal.Stale => { stale = true }, e => fail e }
+        theirs.answer(turn, 0) catch { bloodrush.Refusal.Stale => { stale = true }, e => fail e }
         assert stale && std.sys.Fs.read("table.jsonl")? == before
     }
 }
@@ -164,7 +165,7 @@ test "an act happens when it is made, not when its player last looked" {
         let turn = world.run()?.look("Ann") ?? { assert false }
         std.sys.Clock.Test.advance(hours(5))
         world.answer(turn, .Water)?
-        assert world.run()?.state().since == game.Time { ns: 1 }.after(hours(5))
+        assert world.run()?.state().since == bloodrush.Time { ns: 1 }.after(hours(5))
     }
 }
 
@@ -191,8 +192,8 @@ test "a clock set back to before the world began does not stop the game" {
         defer world.close()
         std.sys.Clock.Test.reset()
         for _ in 0..2 { does(mut world, .Water)? }
-        assert world.run()?.now() == game.Time { ns: 2 }
-        assert world.run()?.state() == toys.Garden { water: 2, since: game.Time { ns: 1 } }
+        assert world.run()?.now() == bloodrush.Time { ns: 2 }
+        assert world.run()?.state() == toys.Garden { water: 2, since: bloodrush.Time { ns: 1 } }
     }
 }
 
@@ -290,7 +291,7 @@ test "a world whose file loses lines while it is open is damaged, and stays as i
         defer std.sys.Fs.close_quiet(move file)
         std.sys.Fs.truncate(file, 40)?
         let line: u64 = 0
-        world.answer(turn, 0) catch { game.Damaged { line: at } => { line = at }, e => fail e }
+        world.answer(turn, 0) catch { bloodrush.Damaged { line: at } => { line = at }, e => fail e }
         assert line == 2
         assert std.sys.Fs.size(file)? == 40
     }
@@ -300,7 +301,7 @@ test "a world whose file loses lines while it is open is damaged, and stays as i
 fn damage(text: str) -> Option<u64> needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write("table.jsonl", std.bytes.of_str(text))?
     let world = open("table.jsonl") catch {
-        game.Damaged { line } => {
+        bloodrush.Damaged { line } => {
             assert std.sys.Fs.read("table.jsonl")? == std.bytes.of_str(text)
             return .Some(line)
         }
@@ -319,7 +320,7 @@ test "a file that is damaged, or no world at all, is refused and left alone" {
         for other in ["", "A shopping list", "Milk\n", r#"{"born":""#, "\0\0\0\0\0\0\0\0\0"] {
             assert damage(other)? == .Some(1)
         }
-        let run: game.Run<toys.Table, toys.Side, u8> = game.Run.new(toys.Table.deal(4))
+        let run: bloodrush.Run<toys.Table, toys.Side, u8> = bloodrush.Run.new(toys.Table.deal(4))
         assert damage(run.encode())? == .Some(1)
     }
 }
@@ -338,7 +339,7 @@ test "news that is damaged is named by its line in the file, as often as somebod
         let bad = std.sys.Fs.read_text("table.jsonl")?.replace("\"action\":0", "\"action\":1")
         let _ = std.sys.Fs.write_at(file, 0, std.bytes.of_str(bad))?
         for _ in 0..2 {
-            let found = try { let _ = world.run()?; 0u64 } catch { game.Damaged { line } => line, e => fail e }
+            let found = try { let _ = world.run()?; 0u64 } catch { bloodrush.Damaged { line } => line, e => fail e }
             assert found == 3
         }
     }
@@ -348,15 +349,15 @@ test "news that is damaged is named by its line in the file, as often as somebod
 /// sight of it.
 @derive(Copy, Eq, Show, std.Json) struct Dial { at: f64 = 0.0 }
 
-impl game.Players<u8, Dial, f64> for Dial {
+impl bloodrush.Players<u8, Dial, f64> for Dial {
     fn view(dial: Dial, who: u8) -> Option<Dial> { if who.to_f64() < dial.at { .None } else { .Some(dial) } }
     fn choices(_seen: Dial, _offer: (f64) -> ()) {}
     fn over(_seen: Dial) -> bool { false }
     fn also_allows(_seen: Dial, _to: f64) -> bool { true }
 }
 
-impl game.Rules<u8, f64> for Dial {
-    fn step(mut dial: Dial, act: game.Act<u8, f64>) { dial.at = act.action }
+impl bloodrush.Rules<u8, f64> for Dial {
+    fn step(mut dial: Dial, act: bloodrush.Act<u8, f64>) { dial.at = act.action }
 }
 
 test "an action that cannot be written down is refused and leaves nothing behind" {
@@ -366,7 +367,7 @@ test "an action that cannot be written down is refused and leaves nothing behind
         let turn = world.run()?.look(1u8) ?? { assert false }
         let before = std.sys.Fs.read("dial.jsonl")?
         let illegal = false
-        world.answer(turn, std.f64.NAN) catch { game.Refusal.Illegal => { illegal = true }, e => fail e }
+        world.answer(turn, std.f64.NAN) catch { bloodrush.Refusal.Illegal => { illegal = true }, e => fail e }
         assert illegal && std.sys.Fs.read("dial.jsonl")? == before
         world.answer(turn, 0.1 + 0.2)?
         assert world.run()?.state().at == 0.1 + 0.2
@@ -403,7 +404,7 @@ test "a start that cannot be written down begins no world" {
         let line: u64 = 0
         try {
             World.open("dial.jsonl", Dial { at: std.f64.NAN })?.close()
-        } catch { game.Damaged { line: at } => { line = at }, e => fail e }
+        } catch { bloodrush.Damaged { line: at } => { line = at }, e => fail e }
         assert line == 1 && std.sys.Fs.list(".")?.is_empty()
     }
 }
@@ -427,24 +428,24 @@ layer Evening(n: u64, resumed: bool): std.sim.CutSweepTarget needs { std.sys.Clo
     fn setup() fails { std.sys.IoError } {
         safe.store(0, .Relaxed)
         if !resumed { return }
-        (garden(filled(n)) catch { game.Damaged { .. } => assert false, e => fail e }).close()
+        (garden(filled(n)) catch { bloodrush.Damaged { .. } => assert false, e => fail e }).close()
         leave(CUT_SHORT)?
     }
     fn run() fails { std.sys.IoError } {
-        let world = garden(filled(n)) catch { game.Damaged { .. } => assert false, e => fail e }
+        let world = garden(filled(n)) catch { bloodrush.Damaged { .. } => assert false, e => fail e }
         defer world.close()
         for _ in 0..2 {
             does(mut world, .Water) catch {
-                game.Damaged { .. } | game.Refusal.Stale | game.Refusal.Illegal => assert false
+                bloodrush.Damaged { .. } | bloodrush.Refusal.Stale | bloodrush.Refusal.Illegal => assert false
                 e => fail e
             }
             let _ = safe.fetch_add(1, .Relaxed)
         }
     }
     fn verify() -> bool fails { std.sys.IoError } {
-        let world = garden() catch { game.Damaged { .. } => return false, e => fail e }
+        let world = garden() catch { bloodrush.Damaged { .. } => return false, e => fail e }
         defer world.close()
-        let kept = (world.run() catch { game.Damaged { .. } => return false, e => fail e }).acts().len()
+        let kept = (world.run() catch { bloodrush.Damaged { .. } => return false, e => fail e }).acts().len()
         kept == safe.load(.Relaxed) || kept == safe.load(.Relaxed) + 1
     }
 }

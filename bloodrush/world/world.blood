@@ -1,4 +1,4 @@
-namespace game.world
+namespace bloodrush.world
 
 /// A game that outlives its players: a run in a file that any number of processes may share.
 ///
@@ -8,7 +8,7 @@ namespace game.world
 /// To act, a process locks the file, reads what is new, adds its line and flushes. Two can never both answer the same
 /// turn. A crash can leave an unfinished last line. Nobody was told about that one, and the next act replaces it.
 pub linear struct World<S, P, A> {
-    priv run: game.Run<S, P, A>
+    priv run: bloodrush.Run<S, P, A>
     priv born: std.time.Timestamp
     priv file: std.os.Fd
     priv bytes_read: u64
@@ -17,12 +17,12 @@ pub linear struct World<S, P, A> {
 
 /// Opens the world at `path`. If there is no such file, begins one there from `start`.
 pub fn World.open<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json,
     V,
     A: std.Json + std.Eq,
 >(path: str, move start: S) -> World<S, P, A>
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     let file = std.sys.Fs.open(path, .ReadWrite) catch {
         std.sys.IoError { kind: .NotFound, .. } => {
             begin(path, move start)?
@@ -37,24 +37,24 @@ pub fn World.open<
     let text = finished(file, 0)?
     // Nobody else has to wait while a long game plays back.
     std.sys.Fs.lock(file, .Unlock)?
-    let run: game.Run<S, P, A> = game.Run.decode(text)?
-    let born = run.born ?? { fail game.Damaged { line: 1 } }
+    let run: bloodrush.Run<S, P, A> = bloodrush.Run.decode(text)?
+    let born = run.born ?? { fail bloodrush.Damaged { line: 1 } }
     World { run, born, file, bytes_read: text.len(), lines_read: std.bytes.count_byte(text, '\n') }
 }
 
 /// Puts a new world at `path`, unless somebody else is quicker. It appears there whole, so a file without a whole first
 /// line is not ours, and nothing ever writes over it.
 priv fn begin<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json,
     V,
     A: std.Json + std.Eq,
->(path: str, move start: S) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
-    let run: game.Run<S, P, A> = game.Run.new(move start)
+>(path: str, move start: S) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
+    let run: bloodrush.Run<S, P, A> = bloodrush.Run.new(move start)
     run.born = .Some(std.sys.Clock.wall())
     let text = std.bytes.of_str(run.encode())
     // A start that cannot be read back must not get into a file.
-    let _: game.Run<S, P, A> = game.Run.decode(text)?
+    let _: bloodrush.Run<S, P, A> = bloodrush.Run.decode(text)?
     let (draft, file) = std.sys.AtomicFile.create(path, 0o600)?.into_parts()
     defer {
         std.sys.Fs.close_quiet(move file)
@@ -67,12 +67,12 @@ priv fn begin<
 
 /// The game as it is now. Reads what others added, and lets the time pass.
 pub fn World.run<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone,
     P: std.Json,
     V,
     A: std.Json + std.Eq,
->(mut w: World<S, P, A>) -> view game.Run<S, P, A> from { w }
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+>(mut w: World<S, P, A>) -> view bloodrush.Run<S, P, A> from { w }
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     if std.sys.Fs.size(w.file)? != w.bytes_read {
         std.sys.Fs.lock(w.file, .Shared)?
         defer std.sys.Fs.lock(w.file, .Unlock) ?? ()
@@ -85,12 +85,12 @@ pub fn World.run<
 /// Does `action` if `turn` still stands. Once this returns, the act is safe on the disk. If the disk fails or the
 /// process dies before that, the act may have happened all the same, so look again before you repeat it.
 pub fn World.answer<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq,
->(mut w: World<S, P, A>, turn: game.Turn<P, V, A>, move action: A)
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+>(mut w: World<S, P, A>, turn: bloodrush.Turn<P, V, A>, move action: A)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
     std.sys.Fs.lock(w.file, .Exclusive)?
     defer std.sys.Fs.lock(w.file, .Unlock) ?? ()
     w.catch_up()?
@@ -101,7 +101,7 @@ pub fn World.answer<
     let line = w.run.encode_since(acts)
     // Replay the act from its line, as the others will: JSON may not carry it.
     w.run.rewind(before)
-    w.run.extend(line) catch { game.Damaged { .. } => fail .Illegal }
+    w.run.extend(line) catch { bloodrush.Damaged { .. } => fail .Illegal }
     append(w.file, w.bytes_read, line) catch { e => { w.run.rewind(before); fail e } }
     w.bytes_read += line.len()
     w.lines_read += 1
@@ -110,17 +110,17 @@ pub fn World.answer<
 /// Waits until `player` has something to see that is not in `last`, or `patience` runs out. Returns the game as it is
 /// then. There is nothing to wait for once the game is over for them, or if they have acted since `last`.
 pub fn World.wait<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone,
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
 >(
     mut w: World<S, P, A>,
     player: P,
-    last: Option<game.Turn<P, V, A>>,
+    last: Option<bloodrush.Turn<P, V, A>>,
     patience: std.time.Duration,
-) -> view game.Run<S, P, A> from { w }
-    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+) -> view bloodrush.Run<S, P, A> from { w }
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     let timer = std.time.Timer.start()
     loop {
         let run = w.run()?
@@ -144,20 +144,20 @@ pub fn World.close<S, P, A>(move w: World<S, P, A>) needs { std.sys.Fs } {
 
 /// Plays what others added. The caller holds the lock.
 priv fn World.catch_up<
-    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone,
+    S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone,
     P: std.Json,
     V,
     A: std.Json + std.Eq,
->(mut w: World<S, P, A>) needs { std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
-    if std.sys.Fs.size(w.file)? < w.bytes_read { fail game.Damaged { line: w.lines_read } }
+>(mut w: World<S, P, A>) needs { std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
+    if std.sys.Fs.size(w.file)? < w.bytes_read { fail bloodrush.Damaged { line: w.lines_read } }
     let text = finished(w.file, w.bytes_read)?
-    w.run.extend(text) catch { game.Damaged { line } => fail game.Damaged { line: w.lines_read + line } }
+    w.run.extend(text) catch { bloodrush.Damaged { line } => fail bloodrush.Damaged { line: w.lines_read + line } }
     w.bytes_read += text.len()
     w.lines_read += std.bytes.count_byte(text, '\n')
 }
 
-priv fn World.pass_time<S: game.Rules<P, A> + std.Clone, P, A>(mut w: World<S, P, A>) needs { std.sys.Clock } {
-    w.run.advance(game.Time {}.after(std.time.between(w.born, std.sys.Clock.wall())))
+priv fn World.pass_time<S: bloodrush.Rules<P, A> + std.Clone, P, A>(mut w: World<S, P, A>) needs { std.sys.Clock } {
+    w.run.advance(bloodrush.Time {}.after(std.time.between(w.born, std.sys.Clock.wall())))
 }
 
 /// The finished lines after `at`. A crash can cut the last line short, or lose the middle of it and leave zeros there.

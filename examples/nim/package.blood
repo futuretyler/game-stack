@@ -1,2 +1,2 @@
 /// The smallest game: take one to three sticks, and win by taking the last.
-Package { name: "nim", caps: [], deps: [Dep { name: "game" }] }
+Package { name: "nim", caps: [], deps: [Dep { name: "bloodrush" }] }

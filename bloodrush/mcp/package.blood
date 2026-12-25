@@ -1,11 +1,11 @@
 /// A seat at any game for any MCP client, such as Claude Code.
 Package {
-    name: "game.mcp"
+    name: "bloodrush.mcp"
     version: "0.1.0"
     caps: [.Clock, .Fs, .Stdio]
     deps: [
-        Dep { name: "game" }
-        Dep { name: "game.world", caps: [.Clock, .Fs] }
+        Dep { name: "bloodrush" }
+        Dep { name: "bloodrush.world", caps: [.Clock, .Fs] }
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
     ]
     test_deps: [Dep { name: "toys" }]

@@ -5,5 +5,5 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]
     // There is no C here. It lets a test start a child and watch it trap.
     ffi: Ffi {}
-    deps: [Dep { name: "game" }, Dep { name: "game.world", caps: [.Clock, .Fs] }]
+    deps: [Dep { name: "bloodrush" }, Dep { name: "bloodrush.world", caps: [.Clock, .Fs] }]
 }
