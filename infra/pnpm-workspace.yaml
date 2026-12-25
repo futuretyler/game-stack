@@ -1,4 +1,0 @@
-# Cloudflare's preset requires this exact prerelease.
-overrides:
-  unenv: 2.0.0-rc.24
-strictPeerDependencies: true

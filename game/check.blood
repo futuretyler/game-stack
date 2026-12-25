@@ -1,0 +1,144 @@
+namespace game
+
+/// Plays a small game through every choice it offers, and counts the states it meets.
+///
+/// Fails the running test at the first state that breaks `promise`, with the shortest way there. The promise is also
+/// told whether the game is over: nobody has a choice, and nothing is due. Assert the count too, because a choice that
+/// is missing breaks no promise.
+///
+/// It plays nothing that only `also_allows` permits. Acts take no time here: two may share a moment, and time passes
+/// only when something falls due.
+pub fn check<
+    S: Players<P, V, A> + Rules<P, A> + std.Eq + std.Hash + std.Clone + std.Storable,
+    P: std.Show + std.Clone,
+    V,
+    A: std.Show + std.Clone + std.Storable,
+>(starts: [S], players: [P], promise: (S, bool) -> bool) -> u64 needs { std.test.Asserts } {
+    explore(starts, players, promise, LIMIT) catch {
+        flaw => {
+            std.test.fail_msg("$flaw")
+            0
+        }
+    }
+}
+
+// ponytail: every state stays in memory, so this limits that too. A larger game needs random playouts instead.
+priv const LIMIT: u64 = 1_000_000
+
+@derive(Eq)
+priv enum Flaw {
+    Broken { way: str }
+    Untold { way: str }
+    /// Something besides the state decides what happens.
+    Fickle { way: str }
+    Stuck { way: str }
+    Endless
+}
+
+impl std.Show for Flaw {
+    fn show(flaw: Self, mut s: str) {
+        s.push(match flaw {
+            .Broken(way) => "The promise is broken $way."
+            .Untold(way) => "The game is over $way, and not every player is told."
+            .Fickle(way) => "The state is not always the same $way."
+            .Stuck(way) => "Something is due at once, again and again, $way."
+            .Endless => "There are too many states to visit."
+        })
+    }
+}
+
+/// How the check first came to a state: at `time`, by change number `nth` of those possible in state `from`.
+@derive(Copy) priv struct Found { time: Time, from: Option<u64>, nth: u64 }
+
+priv fn explore<
+    S: Players<P, V, A> + Rules<P, A> + std.Eq + std.Hash + std.Clone + std.Storable,
+    P: std.Show + std.Clone,
+    V,
+    A: std.Show + std.Clone + std.Storable,
+>(starts: [S], players: [P], promise: (S, bool) -> bool, limit: u64) -> u64 fails { Flaw } {
+    let states: Map<S, Found> = Map.new()
+    for start in starts {
+        let first = after(start, Time {}, [], Time {})
+        if first.ticks == MAX_TICKS { fail .Stuck("at the start") }
+        if first.state != after(start, Time {}, [], Time {}).state { fail .Fickle("at the start") }
+        let _ = states.ensure(move first.state, Found { time: Time {}, from: .None, nth: 0 })
+    }
+    let i: u64 = 0
+    while i < states.len() {
+        if states.len() > limit { fail .Endless }
+        let state = own(states.keys_view()[i])
+        let found = states.values_view()[i]
+        let time = found.time
+        let acts = open(state, time, players)
+        let over = acts.is_empty() && state.due() is .None
+        if !promise(state, over) { fail .Broken(way(states, players, found)) }
+        if over && !told(state, players) { fail .Untold(way(states, players, found)) }
+        for nth in 0..=acts.len() {
+            // The last round is for what is due.
+            let (act, to) = if nth < acts.len() { (acts[nth..=nth], time) } else { (acts[nth..], state.due() ?? time) }
+            let next = after(state, time, act, to)
+            let there = Found { time: next.time, from: .Some(i), nth }
+            if next.ticks == MAX_TICKS { fail .Stuck(way(states, players, there)) }
+            if next.state != after(state, time, act, to).state { fail .Fickle(way(states, players, there)) }
+            let _ = states.ensure(move next.state, there)
+        }
+        i += 1
+    }
+    states.len()
+}
+
+priv fn told<S: Players<P, V, A>, P, V, A>(state: S, players: [P]) -> bool {
+    players.all { player => if state.view(player) is .Some(view) { Players.over<S>(view) } else { true } }
+}
+
+/// Every act open to `players` now. Acts take no time here, or a game that notes when they happen would never repeat.
+priv fn open<
+    S: Players<P, V, A>,
+    P: std.Clone,
+    V,
+    A: std.Clone + std.Storable,
+>(state: S, time: Time, players: [P]) -> Vec<Act<P, A>> {
+    let acts: Vec<Act<P, A>> = []
+    for player in players {
+        if look(state, player.clone()) is .Some(turn) {
+            for action in move turn.choices { acts.push(Act { at: time, by: player.clone(), action }) }
+        }
+    }
+    acts
+}
+
+/// The moment `to`, after these acts and everything that was due by then. It has [[MAX_TICKS]] if it never ends.
+priv fn after<
+    S: Rules<P, A> + std.Clone + std.Storable,
+    P,
+    A,
+>(state: S, time: Time, acts: [Act<P, A>], to: Time) -> Moment<S> {
+    let next = Moment { time, state: own(state) }
+    while next.ticks < MAX_TICKS && change(mut next, acts, to) {}
+    next
+}
+
+priv fn way<
+    S: Players<P, V, A>,
+    P: std.Show + std.Clone,
+    V,
+    A: std.Show + std.Clone + std.Storable,
+>(states: Map<S, Found>, players: [P], end: Found) -> str {
+    let steps: Vec<str> = []
+    let found = end
+    while found.from is .Some(from) {
+        let nth = found.nth
+        found = states.values_view()[from]
+        let acts = open(states.keys_view()[from], found.time, players)
+        steps.push(if nth < acts.len() { "${acts[nth].by} ${acts[nth].action}" } else { "tick" })
+    }
+    steps.reverse()
+    if steps.is_empty() { "at the start" } else { "after ${std.text.join(steps, ", ")}" }
+}
+
+/// A copy that owes nothing to `x`. Blood 0.0.22 takes a plain `x.clone()` for a borrow once a struct holds it. Without
+/// `std.Storable` it would also let a borrow that `x` itself holds escape unnoticed.
+priv fn own<T: std.Clone + std.Storable>(x: T) -> T {
+    let mine = x.clone()
+    mine
+}

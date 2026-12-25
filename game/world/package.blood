@@ -1,0 +1,9 @@
+/// Games that outlive their players: a run in a file that any number of processes may share.
+Package {
+    name: "game.world"
+    version: "0.1.0"
+    caps: [.Clock, .Fs]
+    deps: [Dep { name: "game" }]
+    test_deps: [Dep { name: "toys" }]
+    test_caps: [.Env]
+}

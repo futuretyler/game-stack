@@ -1,0 +1,146 @@
+namespace game
+
+/// This line is not what these rules would have written.
+@derive(Copy, Eq, Show)
+pub struct Damaged { pub line: u64 }
+
+@derive(std.Json) priv struct First<S> { born: Option<str>, start: S }
+@derive(Copy, std.Json) priv struct Next<P, A> { at: Time, by: P, action: A }
+@derive(Copy, std.Json) @std.Json(deny_unknown_fields) priv struct Later { at: Time, digest: u32 }
+
+/// The whole run as text: a line of JSON for the start, then one for each act. If time went on after the last act, a
+/// line without an act says until when.
+///
+/// Every line ends in a digest of itself and of the state it leads to, and a reader accepts a line only if it would
+/// have written the same one. So it learns the first line where a damaged copy, a changed rule or another machine stops
+/// agreeing with it.
+pub fn Run.encode<
+    S: Rules<P, A> + std.Json + std.Clone + std.Storable,
+    P: std.Json,
+    A: std.Json,
+>(run: Run<S, P, A>) -> str {
+    "${first(run.born, run.marks[0].state)}\n${run.encode_since(0)}"
+}
+
+/// The lines that a copy of this run still needs when it has the first `n` acts.
+pub fn Run.encode_since<
+    S: Rules<P, A> + std.Json + std.Clone + std.Storable,
+    P: std.Json,
+    A: std.Json,
+>(run: Run<S, P, A>, n: u64) -> str requires n <= run.acts.len() {
+    let text = ""
+    let pen = Pen {}
+    let m = moment(run, if n < run.acts.len() { just_before(run.acts[n].at) } else { run.now.time })
+    for act in run.acts[n..] {
+        while change(mut m, run.acts, act.at) {}
+        text.push(pen.next(act, m.state))
+        text.push("\n")
+    }
+    if run.now.time > run.last_acted() {
+        text.push(pen.later(run.now))
+        text.push("\n")
+    }
+    text
+}
+
+/// Reads a run back. That takes as long as playing it, so read a stranger's text in a process that you can stop. The
+/// rules judge every act but not the start, so look at a stranger's start too.
+pub fn Run.decode<
+    S: Players<P, V, A> + Rules<P, A> + std.Json + std.Clone,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(text: [u8]) -> Run<S, P, A> fails { Damaged } {
+    let end = text.find_byte_opt('\n') ?? { fail Damaged { line: 1 } }
+    let said: First<S> = std.json.decode_bytes(text[..end]) catch { std.json.Bad => fail Damaged { line: 1 } }
+    let born: Option<std.time.Timestamp> = .None
+    if said.born is .Some(when) { born = (try std.time.parse_rfc3339(when)).ok() }
+    // Even the start is not played before its line is known to be whole.
+    if text[..end] != std.bytes.of_str(first(born, said.start)) { fail Damaged { line: 1 } }
+    let run: Run<S, P, A> = Run.new(move said.start)
+    run.born = born
+    run.extend(text[end + 1..]) catch { Damaged { line } => fail Damaged { line: line + 1 } }
+    run
+}
+
+/// Plays the lines that another copy of this run has added: all of them, or none if one is damaged. If this copy ran
+/// ahead of them, it goes back first and lets the same time pass after them.
+pub fn Run.extend<
+    S: Players<P, V, A> + Rules<P, A> + std.Json + std.Clone,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(mut run: Run<S, P, A>, text: [u8]) fails { Damaged } {
+    let (now, last) = (run.now.time, run.last_acted())
+    defer run.advance(now)
+    errdefer run.rewind(last)
+    let pen = Pen {}
+    let known = last
+    let from: u64 = 0
+    let line: u64 = 1
+    while from < text.len() {
+        let end = from + (text[from..].find_byte_opt('\n') ?? { fail Damaged { line } })
+        let ours = run.play(text[from..end], known, mut pen) ?? { fail Damaged { line } }
+        if text[from..end] != std.bytes.of_str(ours) { fail Damaged { line } }
+        known = run.now.time
+        from = end + 1
+        line += 1
+    }
+}
+
+/// Does what a line says that comes after `known`, if the rules allow it. Returns the line that this run writes for it.
+priv fn Run.play<
+    S: Players<P, V, A> + Rules<P, A> + std.Json + std.Clone,
+    P: std.Json,
+    V,
+    A: std.Json + std.Eq,
+>(mut run: Run<S, P, A>, line: [u8], known: Time, mut pen: Pen) -> Option<str> {
+    if (try std.json.decode_bytes<Later>(line)).ok() is .Some(later) {
+        if later.at <= known { return .None }
+        run.seek(later.at)
+        return .Some(pen.later(run.now))
+    }
+    let next = (try std.json.decode_bytes<Next<P, A>>(line)).ok()?
+    if next.at <= known { return .None }
+    run.seek(just_before(next.at))
+    (try run.act(move next.by, move next.action)).ok()?
+    .Some(pen.next(run.acts[run.acts.len() - 1], run.now.state))
+}
+
+priv fn Run.seek<S: Rules<P, A> + std.Clone, P, A>(mut run: Run<S, P, A>, time: Time) {
+    run.rewind(std.num.min(run.now.time, time))
+    run.advance(time)
+}
+
+priv fn Run.last_acted<S, P, A>(run: Run<S, P, A>) -> Time {
+    if run.acts.is_empty() { Time {} } else { run.acts[run.acts.len() - 1].at }
+}
+
+priv fn just_before(time: Time) -> Time { Time { ns: time.ns - 1 } }
+
+/// Writes lines. The digest needs each state written out, and always doing that in the same room saves time.
+priv struct Pen { room: Vec<u8> = [] }
+
+priv fn first<S: std.Json>(born: Option<std.time.Timestamp>, start: S) -> str {
+    let pen = Pen {}
+    let date = if born is .Some(when) { "\"born\":\"${std.time.format_rfc3339(when)}\"," } else { "" }
+    pen.seal("{$date\"start\":${std.json.encode(start)}", start)
+}
+
+priv fn Pen.next<S: std.Json, P: std.Json, A: std.Json>(mut pen: Pen, act: Act<P, A>, state: S) -> str {
+    pen.seal("{\"at\":${act.at.ns},\"by\":${std.json.encode(act.by)},\"action\":${std.json.encode(act.action)}", state)
+}
+
+priv fn Pen.later<S: std.Json>(mut pen: Pen, m: Moment<S>) -> str { pen.seal("{\"at\":${m.time.ns}", m.state) }
+
+/// Ends a line with the digest of what it says so far and of `state`.
+priv fn Pen.seal<S: std.Json>(mut pen: Pen, said: str, state: S) -> str {
+    let end: u64 = 0
+    std.Json.to_json(state, mut pen.room, mut end)
+    if end > pen.room.len() {
+        pen.room.resize_u8(2 * end, 0)
+        end = 0
+        std.Json.to_json(state, mut pen.room, mut end)
+    }
+    "$said,\"digest\":${std.hash.crc32c_from(std.hash.crc32c(said), pen.room[..end])}}"
+}

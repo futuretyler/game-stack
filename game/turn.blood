@@ -1,0 +1,56 @@
+namespace game
+
+/// What one player sees and may do. Show it to whoever decides, and keep it for the answer.
+pub struct Turn<P, V, A> {
+    pub player: P
+    pub view: V
+    /// Empty for a player who can only watch.
+    pub choices: Vec<A>
+    /// Whether the game is over for them.
+    pub over: bool
+    /// Private, because it also counts the acts that this player may not know of.
+    priv acts_before: u64
+}
+
+/// Two turns are equal if their player sees the same.
+impl<P: std.Eq, V: std.Eq, A> std.Eq for Turn<P, V, A> {
+    fn eq(a: Self, b: Self) -> bool { a.player == b.player && a.view == b.view }
+}
+
+/// Why an answer changed nothing.
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    /// The player has acted since, or now sees something else.
+    Stale
+    /// The action is not open to the player.
+    Illegal
+}
+
+/// What `player` sees and may do. A run has a `look` of its own, and an engine that keeps its own state asks this one.
+pub fn look<S: Players<P, V, A>, P, V, A: std.Clone + std.Storable>(state: S, move player: P) -> Option<Turn<P, V, A>> {
+    let view = state.view(player)?
+    let choices: Vec<A> = []
+    Players.choices<S>(view, { choice => choices.push(own(choice)) })
+    let over = Players.over<S>(view)
+    .Some(Turn { player, view, choices, over, acts_before: 0 })
+}
+
+/// Checks an answer to `turn` against the state as it is now. An engine that keeps its own state asks this before it
+/// carries the answer out. A run asks by itself.
+pub fn Turn.judge<
+    S: Players<P, V, A>,
+    P,
+    V: std.Eq,
+    A: std.Eq,
+>(turn: Turn<P, V, A>, state: S, action: A) fails { Refusal } {
+    let .Some(now) = state.view(turn.player) else { fail .Stale }
+    if turn.view != now && !Players.also_stands<S>(turn.view, now) { fail .Stale }
+    if !allows<S, P, V, A>(now, action) { fail .Illegal }
+}
+
+priv fn allows<S: Players<P, V, A>, P, V, A: std.Eq>(view: V, action: A) -> bool {
+    if Players.also_allows<S>(view, action) { return true }
+    let offered = false
+    Players.choices<S>(view, { choice => if choice == action { offered = true } })
+    offered
+}

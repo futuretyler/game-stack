@@ -1,0 +1,45 @@
+/// Two sides bid their numbers against each other. Both bid at once, so neither learns that the other has bid until the
+/// round is over.
+namespace toys
+
+@derive(Copy, Eq, Hash, Show, std.Json) pub enum Side { Left, Right }
+
+/// `hands` holds a bit for each number a side has left.
+@derive(Eq, Hash, Show, std.Json)
+pub struct Table { pub hands: Vec<u8>, pub bids: Vec<Option<u8>>, pub scores: Vec<u8> }
+
+@derive(Eq, Show, std.Json)
+pub struct Seen { pub hand: u8, pub bid: Option<u8>, pub scores: Vec<u8> }
+
+/// A table where each side holds the numbers below `numbers`.
+pub fn Table.deal(numbers: u8) -> Table {
+    let hand = (1u8 << numbers) - 1
+    Table { hands: [hand, hand], bids: [.None, .None], scores: [0, 0] }
+}
+
+pub fn Side.index(side: Side) -> u64 { if side is .Left { 0 } else { 1 } }
+
+impl game.Players<Side, Seen, u8> for Table {
+    fn view(table: Table, side: Side) -> Option<Seen> {
+        let i = side.index()
+        .Some(Seen { hand: table.hands[i], bid: table.bids[i], scores: table.scores.clone() })
+    }
+    fn choices(seen: Seen, offer: (u8) -> ()) {
+        if seen.bid is .Some(_) { return }
+        for number in 0u8..8 { if seen.hand & (1u8 << number) != 0 { offer(number) } }
+    }
+    fn over(seen: Seen) -> bool { seen.hand == 0 && seen.bid is .None }
+}
+
+impl game.Rules<Side, u8> for Table {
+    fn step(mut table: Table, bid: game.Act<Side, u8>) {
+        let i = bid.by.index()
+        table.hands[i] ^= 1u8 << bid.action
+        table.bids[i] = .Some(bid.action)
+        if table.bids[0] is .Some(left) && table.bids[1] is .Some(right) {
+            if left > right { table.scores[0] += 1 }
+            if left < right { table.scores[1] += 1 }
+            table.bids = [.None, .None]
+        }
+    }
+}

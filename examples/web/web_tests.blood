@@ -1,0 +1,22 @@
+namespace web
+
+test "a page plays nim to the end with text alone" {
+    let game = ask("{\"side\":\"Left\",\"take\":3}") ?? { assert false }
+    assert game.view == nim.Seen { sticks: 18, your_turn: false } && game.choices.is_empty() && !game.over
+    for side in ["Right", "Left", "Right", "Left", "Right", "Left"] {
+        let asked = "\"side\":\"${side}\",\"recording\":${std.json.encode(game.recording)}"
+        let turn = ask("{${asked}}") ?? { assert false }
+        assert turn.recording == game.recording && turn.choices == [1, 2, 3]
+        game = ask("{${asked},\"take\":3}") ?? { assert false }
+    }
+    assert game.view.sticks == 0 && game.over
+}
+
+test "a page gets no answer if the rules refuse, its game is damaged, or its question is misspelled" {
+    assert ask("{\"side\":\"Left\",\"take\":4}") is .None
+    assert ask("{\"side\":\"Right\",\"take\":1}") is .None
+    assert ask("{\"side\":\"Left\",\"recording\":\"no game\"}") is .None
+    assert ask("{\"side\":\"Left\",\"takes\":1}") is .None
+}
+
+priv fn ask(question: str) -> Option<Told> { try play(std.bytes.of_str(question)) }

@@ -9,20 +9,31 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - name: Check optional hosting locally
-        if: hashFiles('infra/package.json') != ''
+      - uses: anomalyco/blood/.github/actions/setup-blood@0d07ddcf89721ce27cff19f8a346029fc0f28937 # v0.0.22
+      - run: blood pkg fetch
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - name: Kill writers at work, and check that every confirmed act is kept
         run: |
-          pnpm --dir infra install --frozen-lockfile --ignore-scripts
-          pnpm --dir infra check
+          blood build tests/race --release -o out/race
+          out/race "$RUNNER_TEMP/race.jsonl"
+      - name: Open the web page, and check that the rules answer it
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          blood build web --release --cdylib --target wasm32 -o examples/web/nim.wasm
+          python3 -m http.server --bind localhost --directory examples/web &
+          curl --silent --retry 9 --retry-delay 1 --retry-connrefused localhost:8000 > /dev/null
+          # Chrome's virtual time doesn't wait for a module that compiles in the background.
+          google-chrome --headless --js-flags=--no-wasm-async-compilation --virtual-time-budget=5000 \
+            --dump-dom http://localhost:8000 | grep "Take 3"

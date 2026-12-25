@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Nim</title>
+<style>
+  :root { color-scheme: light dark; font: bold max(1.2rem, 2.6vmin)/1.2 Bahnschrift, "DIN Alternate", sans-serif }
+  body { margin: 6vmin; color: light-dark(#221, #fda); background: light-dark(#fd3, #134) }
+  h1 { font-size: 1em }
+  [role=status] { font-size: 10vmin; &.over { font-size: 20vmin } }
+  button { all: unset; color: light-dark(#b11, #f65); cursor: pointer; &:focus-visible { outline: 3px solid } }
+  #menu { position: absolute; top: 3vmin; inset-inline-end: 3vmin; & button { padding: 3vmin } }
+  /* The outer sticks line up with the text. A stick is a border, because high contrast mode drops backgrounds. */
+  #pile { display: grid; grid-template-columns: repeat(21, 1fr); margin: 0 -1.8%; text-align: center }
+  @media (width < 600px) { #pile { grid-template-columns: repeat(12, 1fr); margin: 0 -3.2% } }
+  #pile > * { display: grid; grid-template-rows: 1.3em auto; padding: 1em 0 4vmin }
+  #pile ::after { content: ""; grid-row: 2; margin: 0 36%; border-top: 44vmin solid; border-radius: 1em 1em 0 0 }
+  #pile > * { &:nth-child(3n)::after { rotate: 1deg } &:nth-child(4n)::after { rotate: -1deg } }
+  #pile button:is(:hover, :focus-visible) { &::after, & ~ *::after { translate: 0 4vmin } }
+  #pile .theirs::after { translate: 0 -4vmin; @starting-style { translate: 0 } }
+  @media (prefers-reduced-motion: no-preference) { #pile ::after { transition: translate .2s } }
+</style>
+
+<main>
+  <h1>Nim</h1>
+  <p>Take one to three sticks. Whoever takes the last one wins.</p>
+  <div role="status">Loading the rules.</div>
+  <div id="pile"></div>
+  <div id="menu"><button>Undo</button> <button>New game</button></div>
+</main>
+
+<script type="module">
+  const [status, pile, undo, again] = document.querySelectorAll("[role=status], #pile, button")
+  // Without "no-cache", a browser may go on with an old build.
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("nim.wasm", { cache: "no-cache" }))
+  const blood = instance.exports
+  blood.__wasm_call_ctors() // Blood wants this once, before any other call.
+
+  // Room for a question and an answer. A megabyte holds about 16,000 acts.
+  const room = 1 << 20, question = blood.blood_alloc(room, 16), answer = blood.blood_alloc(room, 16)
+  // The memory can move during a call, so look for it again each time.
+  const bytes = (at, length) => new Uint8Array(blood.memory.buffer, at, length)
+
+  // Returns the engine's answer, or nothing if the rules refuse or the question is damaged.
+  function ask(side, recording, take) {
+    const { written } = new TextEncoder().encodeInto(JSON.stringify({ side, recording, take }), bytes(question, room))
+    const length = blood.nim_play(question, written, answer, room)
+    if (length) return JSON.parse(new TextDecoder().decode(bytes(answer, length)))
+  }
+
+  // Shows a game to Left, or a new one if there is none or it is damaged. The script plays Right.
+  function show(saved) {
+    const { recording, view, choices, over } = ask("Left", saved) ?? ask("Left")
+    const script = ask("Right", recording)
+    const theirs = script.choices.length && (script.view.sticks % 4 || 1) // It leaves a multiple of four if it can.
+    localStorage.nim = recording
+
+    pile.innerHTML = "<i></i>".repeat(view.sticks - theirs) + `<i class="theirs"></i>`.repeat(theirs)
+    for (const n of choices) { // The nth stick from the end takes n.
+      pile.children[view.sticks - n].outerHTML = `<button aria-label="Take ${n}">${n}</button>`
+      pile.children[view.sticks - n].onclick = () => show(ask("Left", recording, n).recording)
+    }
+    if (over) status.textContent = view.your_turn ? "The script wins." : "You win." // The turn has passed to the loser.
+    else if (choices.length) status.textContent = `${view.sticks} left. Your turn.`
+    else status.textContent = `The script takes ${theirs}.`
+    status.classList.toggle("over", over)
+
+    if (script.choices.length) setTimeout(() => {
+      if (localStorage.nim !== recording) return // Somebody went back or began again.
+      show(ask("Right", recording, theirs).recording)
+      if (document.activeElement === document.body) pile.lastChild?.focus() // The pressed stick is gone.
+    }, 1200)
+  }
+
+  // Each act is a line of the recording. This keeps the lines before your last one.
+  undo.onclick = () => show(localStorage.nim.replace(/(.*\n).*"by":"Left".*/s, "$1"))
+  again.onclick = () => show()
+  show(localStorage.nim)
+</script>

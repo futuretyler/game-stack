@@ -1,0 +1,104 @@
+/// Takes one seat at a table of liar's dice. The other seat may belong to another process.
+namespace dice
+
+@derive(cli.Command)
+priv struct Seat {
+    @cli.Command(positional: true, help: "The file that holds the table; a new table if there is no such file")
+    table: str
+    @cli.Command(positional: true)
+    side: Side
+    @cli.Command(positional: true, help: "Who sits here; an agent speaks MCP on standard input and output")
+    who: Who
+}
+
+@derive(Copy, cli.Value) priv enum Who { Person, Script, Agent }
+
+/// Tells an agent how to play.
+priv const HOW: str = """
+Liar's dice for two. Each side hides one die. A bid says that at least `count` of the two dice show `face`.
+On your turn, raise the bid or call `Liar`. Whoever calls wins if the bid is false, and loses if it is true.
+A side that takes ten minutes for its turn has lost. `turn_ends` says when that is, by the clock that `now` shows.
+Give `act` a wait of 50, and it returns when the other side has moved, or after 50 seconds. As long as you have no
+choices, look with a wait of 50.
+"""
+
+pub fn main() -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+    fails {
+        std.sys.IoError, std.os.Errno, std.Malformed, std.io.TooLong
+        game.Refusal, mcp.Error, mcp.stdio.Error
+    } {
+    cli.run() { seat: Seat =>
+        try {
+            let world = game.world.World.open(seat.table, Table { left: roll()?, right: roll()? })?
+            defer world.close()
+            if seat.who is .Agent {
+                let config = mcp.Session.Config.new("dice", "0.1.0")
+                config.instructions = .Some(HOW)
+                game.mcp.serve(mut world, seat.side, move config)?
+            } else {
+                play(mut world, seat)?
+            }
+            0
+        } catch {
+            game.Damaged { line } => {
+                std.sys.Stdio.eprintln("Line $line of ${seat.table} is not from a game of liar's dice.")
+                1
+            }
+            e => fail e
+        }
+    }
+}
+
+priv fn play(mut world: game.world.World<Table, Side, Move>, seat: Seat)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.io.TooLong, game.Damaged, game.Refusal } {
+    let typed = std.io.StdinLineReader.new(std.io.Options.default())
+    while world.run()?.look(seat.side) is .Some(turn) {
+        if turn.view.you_won is .Some(won) {
+            std.sys.Stdio.eprintln("${table(turn.view)} You ${if won { "win" } else { "lose" }}.")
+            return
+        }
+        if turn.choices.is_empty() {
+            if seat.who is .Person { std.sys.Stdio.eprintln("Waiting for the other side.") }
+            let _ = world.wait(seat.side, .Some(move turn), PATIENCE)?
+            continue
+        }
+        let choice = if seat.who is .Script { script(turn) } else { person(turn, mut typed)? ?? { return } }
+        world.answer(turn, choice) catch { game.Refusal.Stale => continue, e => fail e }
+    }
+}
+
+priv fn roll() -> u8 needs { std.sys.Random } fails { std.os.Errno } { std.rand.below(6)?.to_u8() + 1 }
+
+/// Bids on its own die, or calls liar if it cannot.
+priv fn script(turn: game.Turn<Side, Seen, Move>) -> Move {
+    let bid = Move.Raise(Bid { count: 1, face: turn.view.your_die })
+    if turn.choices.contains(bid) { bid } else { turn.choices[turn.choices.len() - 1] }
+}
+
+/// Reads the number of a choice, or `.None` when the person has left.
+priv fn person(turn: game.Turn<Side, Seen, Move>, mut typed: std.io.StdinLineReader) -> Option<Move>
+    needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.io.TooLong } {
+    std.sys.Stdio.eprintln(table(turn.view))
+    for i in 0..turn.choices.len() { std.sys.Stdio.eprintln("  $i  ${words(turn.choices[i])}") }
+    loop {
+        std.sys.Stdio.eprintln("Type a number from 0 to ${turn.choices.len() - 1}.")
+        let line = typed.next_line()? ?? { return .None }
+        let number: Option<u64> = try std.num.parse_u64(line.trim())
+        if number is .Some(i) && i < turn.choices.len() { return .Some(turn.choices[i]) }
+    }
+}
+
+priv fn table(seen: Seen) -> str {
+    let bid = if seen.bid is .Some(bid) { "The bid is ${words(.Raise(bid))}." } else { "There is no bid yet." }
+    let .Some(theirs) = seen.their_die else { return "$bid You have a ${seen.your_die}." }
+    "$bid You had a ${seen.your_die} and they had a $theirs."
+}
+
+priv fn words(choice: Move) -> str {
+    match choice {
+        .Raise(bid) => "${bid.count} or more showing ${bid.face}"
+        .Liar => "Liar!"
+    }
+}

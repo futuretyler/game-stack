@@ -1,0 +1,54 @@
+/// A game engine for people, scripts and AI agents.
+namespace game
+
+/// What each player of a game sees and may do: `P` says who is asking, `V` is what they see, and `A` is an action.
+///
+/// A game is a type that holds its whole state. It implements this and [[Rules]].
+pub trait Players<P, V, A> {
+    /// Everything that `player` may know, or `.None` if the game has no such player.
+    fn view(state: Self, player: P) -> Option<V> from {}
+
+    /// Offers each action open to a player with this view. Neither the offers nor a refusal can give away a hidden
+    /// fact, because the view is all they can depend on.
+    fn choices(view: V, offer: (A) -> ())
+
+    /// Whether the game is over for a player with this view. Whoever is not told waits for a turn that never comes. It
+    /// stops nothing by itself: a game ends when nobody has a choice and nothing is due.
+    fn over(view: V) -> bool
+
+    /// Whether an action is open that was not offered: a sentence, say, or any of a million numbers. Offer at least one
+    /// all the same, because a player without a choice counts as one who can only watch.
+    fn also_allows(_view: V, _action: A) -> bool { false }
+
+    /// Whether an answer to the view `asked` still counts for a player who sees `now`. If the two are equal it does.
+    fn also_stands(_asked: V, _now: V) -> bool { false }
+}
+
+/// What happens in a game.
+///
+/// No rule may read a clock, a file or a random number, because a replay would not come out the same. For chance, keep
+/// a number in the state to seed `std.rand.seeded` with, and draw the next seed from it too.
+pub trait Rules<P, A> {
+    /// Carries out an act that was open to its player.
+    fn step(mut state: Self, act: Act<P, A>)
+
+    /// When the game next changes by itself, unless somebody acts first: a frame, a ripe field, a turn that runs out.
+    fn due(_state: Self) -> Option<Time> { .None }
+
+    /// Makes the change that was due. It must also move `due` on, or the game never gets past this moment and the
+    /// program stops after ten thousand ticks.
+    fn tick(mut _state: Self, _at: Time) {}
+}
+
+/// Something that a player did.
+@derive(Copy, Eq, Show)
+pub struct Act<P, A> { pub at: Time, pub by: P, pub action: A }
+
+/// How long a game has been going on.
+@derive(Copy, Eq, Ord, Hash, Show, std.Json) @std.Json(transparent)
+pub struct Time { pub ns: u64 = 0 }
+
+/// `wait` later than `time`. A negative wait is none at all, because time never runs backwards here.
+pub fn Time.after(time: Time, wait: std.time.Duration) -> Time {
+    Time { ns: time.ns.saturating_add(std.num.max(wait.ns, 0).to_u64()) }
+}

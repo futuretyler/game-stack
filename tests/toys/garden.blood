@@ -1,0 +1,45 @@
+/// A garden that grows by the hour for as long as it has water. Anyone may water it, or say something to the others.
+namespace toys
+
+@derive(Eq, Hash, Show, std.Json)
+pub struct Garden {
+    pub height: u64 = 0
+    pub water: u64 = 0
+    /// When it last grew, or was watered while dry.
+    pub since: game.Time = .{}
+    pub said: Vec<str> = []
+}
+
+@derive(Eq, Hash, Show, std.Json)
+pub enum Chore { Water, Say { text: str } }
+
+pub const HOUR: std.time.Duration = std.time.seconds(3600)
+
+impl game.Players<str, Garden, Chore> for Garden {
+    fn view(garden: Garden, _who: str) -> Option<Garden> { .Some(garden.clone()) }
+    fn choices(seen: Garden, offer: (Chore) -> ()) { if seen.water < 3 { offer(.Water) } }
+    fn over(_seen: Garden) -> bool { false }
+    fn also_allows(_seen: Garden, chore: Chore) -> bool { chore is .Say(text) && text.len() <= 40 }
+    /// An answer stands unless the garden got more water.
+    fn also_stands(asked: Garden, now: Garden) -> bool { now.water <= asked.water }
+}
+
+impl game.Rules<str, Chore> for Garden {
+    fn step(mut garden: Garden, act: game.Act<str, Chore>) {
+        match act.action {
+            .Water => {
+                if garden.water == 0 { garden.since = act.at }
+                garden.water += 1
+            }
+            .Say(text) => garden.said.push(text.clone())
+        }
+    }
+    fn due(garden: Garden) -> Option<game.Time> {
+        if garden.water == 0 { .None } else { .Some(garden.since.after(HOUR)) }
+    }
+    fn tick(mut garden: Garden, at: game.Time) {
+        garden.height += 1
+        garden.water -= 1
+        garden.since = at
+    }
+}

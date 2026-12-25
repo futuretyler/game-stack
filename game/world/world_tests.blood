@@ -1,0 +1,527 @@
+namespace game.world
+
+fn open(path: str) -> World<toys.Table, toys.Side, u8>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    World.open(path, toys.Table.deal(4))?
+}
+
+fn look(mut world: World<toys.Table, toys.Side, u8>, side: toys.Side) -> game.Turn<toys.Side, toys.Seen, u8>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    world.run()?.look(side) ?? { assert false }
+}
+
+fn bid(mut world: World<toys.Table, toys.Side, u8>, side: toys.Side, number: u8)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    let turn = look(mut world, side)?
+    world.answer(turn, number)?
+}
+
+/// Leaves a world at `path` where each side has bid once and left has won the round.
+fn play_round(path: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    let world = open(path)?
+    defer world.close()
+    bid(mut world, .Left, 3)?
+    bid(mut world, .Right, 0)?
+}
+
+fn garden(start: toys.Garden = .{}) -> World<toys.Garden, str, toys.Chore>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged } {
+    World.open("garden.jsonl", start.clone())?
+}
+
+/// Ann does `chore`, whatever she sees.
+fn does(mut world: World<toys.Garden, str, toys.Chore>, move chore: toys.Chore)
+    needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    let turn = world.run()?.look("Ann") ?? { assert false }
+    world.answer(turn, move chore)?
+}
+
+fn hours(n: i64) -> std.time.Duration { std.time.seconds(3600 * n) }
+
+test "processes at one world see each other's acts" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let ours = open("table.jsonl")?
+        defer ours.close()
+        let theirs = open("table.jsonl")?
+        defer theirs.close()
+        bid(mut ours, .Left, 3)?
+        bid(mut theirs, .Right, 0)?
+        assert ours.run()?.state().scores == [1, 0]
+        assert ours.run()?.acts() == theirs.run()?.acts()
+    }
+}
+
+test "only the first answer to a turn counts" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let ours = open("table.jsonl")?
+        defer ours.close()
+        let theirs = open("table.jsonl")?
+        defer theirs.close()
+        let turn = look(mut theirs, .Left)?
+        bid(mut ours, .Left, 3)?
+        let before = std.sys.Fs.read("table.jsonl")?
+        let stale = false
+        theirs.answer(turn, 0) catch { game.Refusal.Stale => { stale = true }, e => fail e }
+        assert stale && std.sys.Fs.read("table.jsonl")? == before
+    }
+}
+
+test "nobody opens a world or reads news while another process writes, or acts while another reads" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = open("table.jsonl")?
+        defer world.close()
+        let turn = look(mut world, .Right)?
+        play_round("table.jsonl")?
+        let other = std.sys.Fs.open("table.jsonl", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move other)
+        for (lock, waiting) in [(std.os.FlockMode.Exclusive, 3u64), (.Shared, 1)] {
+            std.sys.Fs.lock(other, lock)?
+            // This file system fails where a real one would wait.
+            let busy: u64 = 0
+            try {
+                open("table.jsonl")?.close()
+            } catch { std.sys.IoError { kind: .WouldBlock, .. } => { busy += 1 }, e => fail e }
+            try {
+                let _ = world.run()?
+            } catch { std.sys.IoError { kind: .WouldBlock, .. } => { busy += 1 }, e => fail e }
+            world.answer(turn, 3) catch { std.sys.IoError { kind: .WouldBlock, .. } => { busy += 1 }, e => fail e }
+            assert busy == waiting
+        }
+    }
+}
+
+test "a world opened again is where it was left, whatever start it is offered" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        play_round("table.jsonl")?
+        let again = World.open("table.jsonl", toys.Table.deal(7))?
+        defer again.close()
+        assert again.run()?.state().scores == [1, 0]
+        assert again.run()?.acts().len() == 2
+    }
+}
+
+test "a world works on a real disk too, and nobody but its owner may read the file" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Test } {
+        std.test.with_temp_dir("world") { dir =>
+            let path = "$dir/table.jsonl"
+            play_round(path)?
+            let again = open(path)?
+            defer again.close()
+            assert again.run()?.state().scores == [1, 0]
+            assert std.sys.Fs.stat(path)?.mode & 0o077 == 0
+        }?
+    }
+}
+
+/// The clock of a process that is slow to begin a world. By the time it can tell when that is, another has begun it and
+/// played a round.
+layer Slow: std.sys.Clock needs { std.sys.Fs } {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp {
+        if !(std.sys.Fs.exists("table.jsonl") catch { _ => assert false }) {
+            provide { std.sys.Clock.Fixed } { play_round("table.jsonl") catch { _ => assert false } }
+        }
+        std.time.Timestamp { ns: 0 }
+    }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+test "whoever is quicker begins the world, and the other joins it and tidies up" {
+    provide { std.sys.MemFs, Slow } {
+        let world = open("table.jsonl")?
+        defer world.close()
+        assert world.run()?.state().scores == [1, 0]
+        assert std.sys.Fs.list(".")?.len() == 1
+    }
+}
+
+test "a world that nobody visits becomes what it would have been, and nothing is written" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(hours(1000))
+        {
+            let world = garden()?
+            defer world.close()
+            for _ in 0..3 { does(mut world, .Water)? }
+        }
+        let before = std.sys.Fs.read("garden.jsonl")?
+        // The third watering has an hour to go.
+        std.sys.Clock.Test.advance(std.time.seconds(2 * 3600 + 1))
+        let world = garden()?
+        defer world.close()
+        assert world.run()?.state().height == 2
+        std.sys.Clock.Test.advance(hours(500))
+        assert world.run()?.state().height == 3
+        assert std.sys.Fs.read("garden.jsonl")? == before
+    }
+}
+
+test "an act happens when it is made, not when its player last looked" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(hours(1000))
+        let world = garden()?
+        defer world.close()
+        let turn = world.run()?.look("Ann") ?? { assert false }
+        std.sys.Clock.Test.advance(hours(5))
+        world.answer(turn, .Water)?
+        assert world.run()?.state().since == game.Time { ns: 1 }.after(hours(5))
+    }
+}
+
+test "a clock that was ahead does no harm once it is right again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let ours = garden()?
+        defer ours.close()
+        let theirs = garden()?
+        defer theirs.close()
+        does(mut ours, .Water)?
+        std.sys.Clock.Test.advance(hours(9))
+        assert ours.run()?.state().water == 0
+        std.sys.Clock.Test.reset()
+        does(mut theirs, .Water)?
+        assert theirs.run()?.state().water == 2
+        assert ours.run()?.state().height == 2
+    }
+}
+
+test "a clock set back to before the world began does not stop the game" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(hours(1000))
+        let world = garden()?
+        defer world.close()
+        std.sys.Clock.Test.reset()
+        for _ in 0..2 { does(mut world, .Water)? }
+        assert world.run()?.now() == game.Time { ns: 2 }
+        assert world.run()?.state() == toys.Garden { water: 2, since: game.Time { ns: 1 } }
+    }
+}
+
+test "a wait ends when its player sees something else" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = garden()?
+        defer world.close()
+        does(mut world, .Water)?
+        let last = world.run()?.look("Ann")
+        assert world.wait("Ann", last, hours(9))?.state().height == 1
+        let waited = std.sys.Clock.now()
+        assert waited > hours(1).ns.to_u64() && waited < hours(1).ns.to_u64() + 1_000_000_000
+        // Somebody who has not seen that yet does not wait.
+        let _ = world.wait("Ann", last, hours(9))?
+        assert std.sys.Clock.now() == waited
+    }
+}
+
+test "a wait ends when patience does" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = garden()?
+        defer world.close()
+        let last = world.run()?.look("Ann")
+        assert world.wait("Ann", last, std.time.seconds(10))?.look("Ann") == last
+        assert std.sys.Clock.now() == 10_000_000_000
+    }
+}
+
+test "nobody waits once the game is over" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = World.open("table.jsonl", toys.Table.deal(1))?
+        defer world.close()
+        for side in [toys.Side.Left, toys.Side.Right] { bid(mut world, side, 0)? }
+        let last = world.run()?.look(.Left)
+        let _ = world.wait(.Left, last, hours(1))?
+        assert std.sys.Clock.now() == 0
+    }
+}
+
+test "an unfinished line leaves nothing behind, however long it was" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        garden()?.close()
+        let start = std.sys.Fs.read_text("garden.jsonl")?
+        let cut = r#"{"at":1,"by":"Ann","action":{"Say":{"text":"A long sentence that a crash cut sh"#
+        std.sys.Fs.write("garden.jsonl", std.bytes.of_str("$start$cut"))?
+        let world = garden()?
+        defer world.close()
+        does(mut world, .Water)?
+        let text = std.sys.Fs.read_text("garden.jsonl")?
+        assert text.ends_with("\n") && text.lines().len() == 2
+    }
+}
+
+test "a line that a crash cut short is dropped, wherever the cut" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        play_round("table.jsonl")?
+        let whole = std.sys.Fs.read("table.jsonl")?
+        for cut in (whole[..].find_byte_opt('\n') ?? 0) + 1..whole.len() {
+            std.sys.Fs.write("table.jsonl", whole[..cut].to_vec())?
+            let again = open("table.jsonl")?
+            defer again.close()
+            if again.run()?.acts().is_empty() { bid(mut again, .Left, 3)? }
+            bid(mut again, .Right, 0)?
+            assert std.sys.Fs.read("table.jsonl")? == whole
+        }
+    }
+}
+
+test "a last line that a crash left with a hole is dropped too, but no other line is" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        play_round("table.jsonl")?
+        let whole = std.sys.Fs.read("table.jsonl")?
+        let last = (std.bytes.rfind_byte(whole[..whole.len() - 1], '\n') ?? 0) + 1
+        for at in last..whole.len() - 1 {
+            let torn = whole.clone()
+            torn[at] = 0
+            std.sys.Fs.write("table.jsonl", torn)?
+            let again = open("table.jsonl")?
+            defer again.close()
+            assert again.run()?.acts().len() == 1
+            bid(mut again, .Right, 0)?
+            assert std.sys.Fs.read("table.jsonl")? == whole
+        }
+        assert damage(std.sys.Fs.read_text("table.jsonl")?.replace("\"action\":3", "\"action\":\0"))? == .Some(2)
+    }
+}
+
+test "a world whose file loses lines while it is open is damaged, and stays as it is" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = open("table.jsonl")?
+        defer world.close()
+        bid(mut world, .Left, 3)?
+        let turn = look(mut world, .Right)?
+        let file = std.sys.Fs.open("table.jsonl", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.truncate(file, 40)?
+        let line: u64 = 0
+        world.answer(turn, 0) catch { game.Damaged { line: at } => { line = at }, e => fail e }
+        assert line == 2
+        assert std.sys.Fs.size(file)? == 40
+    }
+}
+
+/// The line that `open` finds damaged in `text`, after checking that it leaves the file alone.
+fn damage(text: str) -> Option<u64> needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("table.jsonl", std.bytes.of_str(text))?
+    let world = open("table.jsonl") catch {
+        game.Damaged { line } => {
+            assert std.sys.Fs.read("table.jsonl")? == std.bytes.of_str(text)
+            return .Some(line)
+        }
+        e => fail e
+    }
+    world.close()
+    .None
+}
+
+test "a file that is damaged, or no world at all, is refused and left alone" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        play_round("table.jsonl")?
+        let text = std.sys.Fs.read_text("table.jsonl")?
+        assert damage(text)? is .None
+        assert damage(text.replace("\"action\":3", "\"action\":2"))? == .Some(2)
+        for other in ["", "A shopping list", "Milk\n", r#"{"born":""#, "\0\0\0\0\0\0\0\0\0"] {
+            assert damage(other)? == .Some(1)
+        }
+        let run: game.Run<toys.Table, toys.Side, u8> = game.Run.new(toys.Table.deal(4))
+        assert damage(run.encode())? == .Some(1)
+    }
+}
+
+test "news that is damaged is named by its line in the file, as often as somebody looks" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = open("table.jsonl")?
+        defer world.close()
+        let theirs = open("table.jsonl")?
+        defer theirs.close()
+        bid(mut theirs, .Left, 3)?
+        assert world.run()?.acts().len() == 1
+        bid(mut theirs, .Right, 0)?
+        let file = std.sys.Fs.open("table.jsonl", .ReadWrite)?
+        defer std.sys.Fs.close_quiet(move file)
+        let bad = std.sys.Fs.read_text("table.jsonl")?.replace("\"action\":0", "\"action\":1")
+        let _ = std.sys.Fs.write_at(file, 0, std.bytes.of_str(bad))?
+        for _ in 0..2 {
+            let found = try { let _ = world.run()?; 0u64 } catch { game.Damaged { line } => line, e => fail e }
+            assert found == 3
+        }
+    }
+}
+
+/// A dial that may be turned to any number, even one that JSON has no word for. Players with a lower number lose
+/// sight of it.
+@derive(Copy, Eq, Show, std.Json) struct Dial { at: f64 = 0.0 }
+
+impl game.Players<u8, Dial, f64> for Dial {
+    fn view(dial: Dial, who: u8) -> Option<Dial> { if who.to_f64() < dial.at { .None } else { .Some(dial) } }
+    fn choices(_seen: Dial, _offer: (f64) -> ()) {}
+    fn over(_seen: Dial) -> bool { false }
+    fn also_allows(_seen: Dial, _to: f64) -> bool { true }
+}
+
+impl game.Rules<u8, f64> for Dial {
+    fn step(mut dial: Dial, act: game.Act<u8, f64>) { dial.at = act.action }
+}
+
+test "an action that cannot be written down is refused and leaves nothing behind" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = World.open("dial.jsonl", Dial {})?
+        defer world.close()
+        let turn = world.run()?.look(1u8) ?? { assert false }
+        let before = std.sys.Fs.read("dial.jsonl")?
+        let illegal = false
+        world.answer(turn, std.f64.NAN) catch { game.Refusal.Illegal => { illegal = true }, e => fail e }
+        assert illegal && std.sys.Fs.read("dial.jsonl")? == before
+        world.answer(turn, 0.1 + 0.2)?
+        assert world.run()?.state().at == 0.1 + 0.2
+    }
+}
+
+test "a player who loses sight of the game is told at once, and can wait to see it again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = World.open("dial.jsonl", Dial {})?
+        defer world.close()
+        let last = world.run()?.look(1u8)
+        let turn = world.run()?.look(9u8) ?? { assert false }
+        world.answer(turn, 5.0)?
+        assert world.wait(1u8, last, hours(1))?.look(1u8) is .None
+        assert std.sys.Clock.now() == 0
+        assert world.wait(1u8, .None, std.time.seconds(10))?.look(1u8) is .None
+        assert std.sys.Clock.now() == 10_000_000_000
+    }
+}
+
+test "nobody waits after an act of their own, even if it changed nothing they see" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let world = World.open("dial.jsonl", Dial {})?
+        defer world.close()
+        let turn = world.run()?.look(1u8) ?? { assert false }
+        world.answer(turn, turn.view.at)?
+        let _ = world.wait(1u8, .Some(turn), hours(1))?
+        assert std.sys.Clock.now() == 0
+    }
+}
+
+test "a start that cannot be written down begins no world" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let line: u64 = 0
+        try {
+            World.open("dial.jsonl", Dial { at: std.f64.NAN })?.close()
+        } catch { game.Damaged { line: at } => { line = at }, e => fail e }
+        assert line == 1 && std.sys.Fs.list(".")?.is_empty()
+    }
+}
+
+fn filled(n: u64) -> toys.Garden { toys.Garden { said: ["a".repeat(n)] } }
+
+/// Writes `text` after what is in the world's file, as a crash might leave it.
+fn leave(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open("garden.jsonl", .ReadWrite)?
+    defer std.sys.Fs.close_quiet(move file)
+    let _ = std.sys.Fs.write_at(file, std.sys.Fs.size(file)?, text)?
+    std.sys.Fs.sync(file, .Stable)?
+}
+
+const CUT_SHORT: str = r#"{"at":1,"by":"Ann","action":{"Say":{"text":"A long sentence that a crash cut sh"#
+
+/// Waters a garden twice, and counts the acts it was told are safe. The garden begins with `n` letters said in it. If
+/// it is `resumed`, it is there already, with a line that a crash cut short.
+layer Evening(n: u64, resumed: bool): std.sim.CutSweepTarget needs { std.sys.Clock, std.sys.Fs } {
+    let safe: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    fn setup() fails { std.sys.IoError } {
+        safe.store(0, .Relaxed)
+        if !resumed { return }
+        (garden(filled(n)) catch { game.Damaged { .. } => assert false, e => fail e }).close()
+        leave(CUT_SHORT)?
+    }
+    fn run() fails { std.sys.IoError } {
+        let world = garden(filled(n)) catch { game.Damaged { .. } => assert false, e => fail e }
+        defer world.close()
+        for _ in 0..2 {
+            does(mut world, .Water) catch {
+                game.Damaged { .. } | game.Refusal.Stale | game.Refusal.Illegal => assert false
+                e => fail e
+            }
+            let _ = safe.fetch_add(1, .Relaxed)
+        }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let world = garden() catch { game.Damaged { .. } => return false, e => fail e }
+        defer world.close()
+        let kept = (world.run() catch { game.Damaged { .. } => return false, e => fail e }).acts().len()
+        kept == safe.load(.Relaxed) || kept == safe.load(.Relaxed) + 1
+    }
+}
+
+test "a power cut at any moment loses no act that was confirmed" {
+    for (n, resumed) in [(0u64, false), (3000, false), (360, true)] {
+        let sweep = provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed, Evening(n, resumed) } {
+            std.sim.sim_fs_cut_sweep()?
+        }
+        assert sweep.first_bad() == (0, false)
+        assert sweep.passed()
+    }
+}
+
+test "an act that a power cut tears apart never happened" {
+    let torn: u64 = 0
+    for seed in 0u64..300 {
+        for (resumed, writes) in [(false, 1u64), (true, 3)] {
+            provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed } {
+                let failed = false
+                {
+                    // The line will cross from one sector of the disk into the next, and those land in any order.
+                    let world = garden(filled(360))?
+                    defer world.close()
+                    if resumed { leave(CUT_SHORT)? }
+                    // The power goes when the act is written, but not flushed.
+                    let _ = std.sim.Disk.run(std.sim.SimOp.Cut { at: writes, before: false })?
+                    does(mut world, .Water) catch { std.sys.IoError { .. } => { failed = true }, e => fail e }
+                }
+                assert failed
+                let _ = std.sim.Disk.run(std.sim.SimOp.CutCrash { seed })?
+                let text = std.sys.Fs.read("garden.jsonl")?
+                if text.contains(0) && text[text.len() - 1] == '\n' { torn += 1 }
+                let world = garden()?
+                defer world.close()
+                does(mut world, .Water)?
+                assert std.bytes.count_byte(std.sys.Fs.read("garden.jsonl")?, 0) == 0
+            }
+        }
+    }
+    assert torn > 10
+}
+
+test "an act the disk refused never happened, and the game goes on" {
+    let refused: u64 = 0
+    // A world begins with three calls that write or flush, and six acts take twelve more. Each of those fails once.
+    for call in 4u64..16 {
+        // The disk may or may not forget what it failed to flush.
+        for forgets in [false, true] {
+            let faults = std.sim.SimFsFaults {
+                eio_at: call
+                space: 0
+                drop_dirty_on_sync_eio: forgets
+                // Only the strongest kind of flush lasts.
+                ordered_volatile: true
+            }
+            provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed } {
+                let safe: u64 = 0
+                {
+                    let world = open("table.jsonl")?
+                    defer world.close()
+                    std.sim.Disk.faults(faults)
+                    while safe < 6 {
+                        let side = if safe % 2 == 0 { toys.Side.Left } else { toys.Side.Right }
+                        bid(mut world, side, (safe / 2).to_u8()) catch {
+                            std.sys.IoError { .. } => { refused += 1; continue }
+                            e => fail e
+                        }
+                        safe += 1
+                    }
+                }
+                std.sim.Disk.crash(call)
+                let again = open("table.jsonl")?
+                defer again.close()
+                assert again.run()?.acts().len() == safe
+            }
+        }
+    }
+    assert refused == 24
+}

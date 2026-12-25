@@ -1,0 +1,83 @@
+/// Run with `blood bench game`. A step of `replay_n` or `act_n` handles `N` acts, and one of `encode_1000` or
+/// `decode_1000` a thousand.
+namespace game
+
+priv const N: u64 = 100_000
+
+/// A run after `n` acts. A benchmark cannot fail, so it stops here if the rules refuse one.
+priv fn played_for(n: u64) -> Run<toys.Grid, u8, toys.Shift> { shifted(n) catch { _ => assert false } }
+
+/// Plays every act again from the start, as `Run.at` does from the nearest moment it kept.
+@overflow(wrap)
+pub fn bench_replay_n(mut b: std.perf.Bencher) -> u64 {
+    let run = played_for(N)
+    let sink: u64 = 0
+    while b.step() {
+        let m = run.marks[0].clone()
+        while change(mut m, run.acts, run.now.time) {}
+        sink += m.state.hash()
+    }
+    sink
+}
+
+@overflow(wrap)
+pub fn bench_act_n(mut b: std.perf.Bencher) -> u64 {
+    let sink: u64 = 0
+    while b.step() {
+        let run = played_for(N)
+        sink += run.state().hash() + run.acts().len()
+    }
+    sink
+}
+
+@overflow(wrap)
+pub fn bench_look(mut b: std.perf.Bencher) -> u64 {
+    let run = played_for(1000)
+    let sink: u64 = 0
+    while b.step() {
+        let turn = run.look((sink % 16).to_u8()) ?? { assert false }
+        sink += turn.view.units[3].hp.to_u64() + turn.choices.len()
+    }
+    sink
+}
+
+@overflow(wrap)
+pub fn bench_look_and_answer(mut b: std.perf.Bencher) -> u64 {
+    let run = played_for(0)
+    let i: u64 = 0
+    while b.step() {
+        let turn = run.look((i % 16).to_u8()) ?? { assert false }
+        run.answer(turn, turn.choices[i % 9]) catch { _ => assert false }
+        i += 1
+    }
+    run.state().hash() + run.acts().len()
+}
+
+@overflow(wrap)
+pub fn bench_seek_in_n(mut b: std.perf.Bencher) -> u64 {
+    let run = played_for(N)
+    let sink: u64 = 0
+    let n: u64 = 0
+    while b.step() {
+        n = (n * 48_271 + 11) % N
+        sink += run.at(at(n)).hash()
+    }
+    sink
+}
+
+pub fn bench_encode_1000(mut b: std.perf.Bencher) -> u64 {
+    let run = played_for(1000)
+    let sink: u64 = 0
+    while b.step() { sink += run.encode().len() }
+    sink
+}
+
+pub fn bench_decode_1000(mut b: std.perf.Bencher) -> u64 {
+    let text = played_for(1000).encode()
+    let sink: u64 = 0
+    while b.step() {
+        let copy: Run<toys.Grid, u8, toys.Shift> = Run.decode(text) catch { _ => assert false }
+        sink += copy.acts().len()
+    }
+    sink
+}
