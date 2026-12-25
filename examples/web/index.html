@@ -75,6 +75,5 @@
   // Each act is a line of the recording. This keeps the lines before your last one.
   undo.onclick = () => show(localStorage.nim.replace(/(.*\n).*"by":"Left".*/s, "$1"))
   again.onclick = () => show()
-  onstorage = () => show(localStorage.nim) // Another tab plays the same game.
   show(localStorage.nim)
 </script>
