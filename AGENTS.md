@@ -1,6 +1,6 @@
 # Working on Game Stack
 
-Read the [vision](VISION.md) and [what the engine promises](SPEC.md) before you change the engine. It is written in [Blood](https://github.com/anomalyco/blood/tree/v0.0.22/docs/guide) and follows [Blood's house style](https://github.com/anomalyco/blood/blob/v0.0.22/docs/blood-style.md).
+Read the [vision](VISION.md) and [what the engine promises](SPEC.md) before you change the engine. It is written in [Blood](https://github.com/anomalyco/blood/tree/v0.0.23/docs/guide) and follows [Blood's house style](https://github.com/anomalyco/blood/blob/v0.0.23/docs/style.md).
 
 ## Know where things go
 
@@ -21,7 +21,7 @@ Read the [vision](VISION.md) and [what the engine promises](SPEC.md) before you 
 
 ## Check a change
 
-Install Blood. It fetches the compiler version that [`workspace.blood`](workspace.blood) names. A newer Blood asks first. Where it can't ask, set `BLOOD_TOOLCHAIN_AUTO=1`.
+Install Blood. It fetches the compiler version that [`workspace.blood`](workspace.blood) names. A newer Blood asks first, or refuses and says how to go on. Where it can't ask, set `BLOOD_TOOLCHAIN_AUTO=1`.
 
 ```sh
 blood pkg fetch
@@ -37,3 +37,4 @@ blood test
 - If you change `examples/web`, build [the page](README.md#put-it-in-a-web-page) and play a game. CI only checks that it opens.
 - If you change a public name, use it from a package outside this workspace. Commit first. Then add the engine to that package, with a `file://` URL that points to your clone. Blood permits that with `BLOOD_PKG_ALLOW_LOCAL=1`.
 - If you remove a feature, check that the rest still works and that the feature is gone.
+- If you change the version of Blood, search for the old number with `git grep`, because links and comments name it too. Open each link, because Blood moves its pages. Then run `blood pkg update`.

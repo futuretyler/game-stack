@@ -27,11 +27,20 @@ priv const AT_ONCE: u64 = 4
 
 pub fn main() -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { std.sys.IoError, std.Malformed, std.Overflow, game.Damaged, game.Refusal } {
+    fails { std.Malformed, std.Overflow, game.Refusal } {
     cli.run() { race: Race =>
-        match race.writer {
-            .Some(writer) => { write(race.file, writer)?; 0 }
-            .None => if judge(race.file)? { 0 } else { 1 }
+        try {
+            match race.writer {
+                .Some(writer) => { write(race.file, writer)?; 0 }
+                .None => if judge(race.file)? { 0 } else { 1 }
+            }
+        } catch {
+            game.Damaged { line } => { std.sys.Stdio.eprintln("Line $line of ${race.file} is damaged."); 1 }
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("${std.sys.io(kind, path).with_path(race.file)}")
+                1
+            }
+            e => fail e
         }
     }
 }

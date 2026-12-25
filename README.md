@@ -4,7 +4,7 @@ Game Stack is a game engine for people, scripts, and AI agents that play the sam
 
 It has no graphics, no sound, and no input. Your program draws the state and passes on what the players do.
 
-It is written in [Blood](https://github.com/anomalyco/blood), a young language that compiles to native code. Blood is early pre-alpha and changes a lot, so this workspace pins version 0.0.22. Game Stack used to be a TypeScript library. That version ends at commit [605363e](https://github.com/futuretyler/game-stack/tree/605363e), and its recordings don't play here.
+It is written in [Blood](https://github.com/anomalyco/blood), a young language that compiles to native code. Blood is early pre-alpha and changes a lot, so this workspace pins version 0.0.23. Game Stack used to be a TypeScript library. That version ends at commit [605363e](https://github.com/futuretyler/game-stack/tree/605363e), and its recordings don't play here.
 
 ## Try it
 
@@ -170,6 +170,8 @@ pub fn main() needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.
 
 `wait` returns when Left sees something new, or after a minute. `answer` returns when the act is safe on the disk. It fails with `Stale` if Left has acted since or now sees something else. The loop then looks again.
 
+If the file is damaged or out of reach, the program ends with an error. To say which line or file it is, catch `game.Damaged` and `std.sys.IoError`, as [liar's dice](examples/dice/main.blood) does.
+
 There is no server to run. The file holds when the game began and what the players did. Whoever opens it next works out what happened by itself since then. Leave a game for a week, and a week has passed in it.
 
 ## Give an agent a seat
@@ -225,7 +227,7 @@ scene.carry_out(action)
 
 ## Add it to your project
 
-Run these in the folder of your package.
+Pin the compiler first, with `toolchain: "0.0.23"` in your `package.blood`. Then run these in the folder of your package.
 
 ```sh
 blood pkg add github:futuretyler/game-stack --branch=main --path=game
@@ -250,7 +252,7 @@ blood pkg add github:futuretyler/game-stack --branch=main --path=game/mcp --name
 
 `caps` lists what a package may reach on your machine. `game` may reach nothing.
 
-Pin the compiler too, with `toolchain: "0.0.22"` in `package.blood`. In a workspace, put `grants` and `toolchain` into `workspace.blood` instead.
+In a workspace, put `grants` and `toolchain` into `workspace.blood` instead. To take a newer engine later, set `toolchain` to the version that this page names by then, and run `blood pkg update`.
 
 Blood builds C libraries too, so an engine in another language can use your game. Export a function like [`nim_play`](examples/web/web.blood). `blood guide ffi` has the details.
 
@@ -263,10 +265,10 @@ Blood builds C libraries too, so an engine in another language can use your game
 | Replay an act | 0.9 ns |
 | Check an action, carry it out, and add it to the run | 25 ns |
 | Work out a turn | 29 ns |
-| Work out a turn and answer it | 63 ns |
+| Work out a turn and answer it | 62 ns |
 | Jump to any moment in a run of 100,000 acts | 3.9 µs |
 | Write an act to a recording | 0.6 µs |
-| Read an act from a recording, check it, and play it | 0.7 µs |
+| Read an act from a recording, check it, and play it | 0.8 µs |
 
 An act in a world also waits for the disk, about 4 ms on this machine.
 

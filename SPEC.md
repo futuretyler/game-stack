@@ -19,7 +19,7 @@
 - **Offer at least one action to a player who may act.** `also_allows` permits actions that are not on the list, such as a sentence. But a player without a choice counts as one who can only watch.
 - **Let `tick` move `due` past the moment it is given, or to `.None`.** The program stops if more than ten thousand ticks fall on one moment. Overdue ticks all fall on one moment too, so don't let `due` begin far in the past.
 - **Use a start, players, and actions that JSON can carry.** It has no NaN, no infinity, and no option inside an option, and Blood reads at most 128 levels of nesting. A world refuses an action that can't be read back. A run finds out when `decode` refuses its recording. But `.Some(.None)`, and `.Some` of a NaN or an infinity, come back as `.None`, often without an error.
-- **Prefer whole numbers.** Two machines may not agree on the last digit of a sine. The digest shows that they differ, but it can't correct them.
+- **Prefer whole numbers.** Two machines, or two versions of Blood, may not agree on the last digit of a sine. The digest shows that they differ, but it can't correct them.
 - **Keep old rules for old recordings.** After a change to the rules, a recording is refused at the first line that comes out differently. What has happened in a world since its last act has no line yet, so new rules change that without an error. Put a version of the rules into the start if you plan to change them.
 
 ## Engines that keep their own state

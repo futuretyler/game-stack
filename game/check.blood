@@ -113,7 +113,7 @@ priv fn after<
     P,
     A,
 >(state: S, time: Time, acts: [Act<P, A>], to: Time) -> Moment<S> {
-    let next = Moment { time, state: own(state) }
+    let next = Moment { time, state: state.clone() }
     while next.ticks < MAX_TICKS && change(mut next, acts, to) {}
     next
 }
@@ -136,9 +136,5 @@ priv fn way<
     if steps.is_empty() { "at the start" } else { "after ${std.text.join(steps, ", ")}" }
 }
 
-/// A copy that owes nothing to `x`. Blood 0.0.22 takes a plain `x.clone()` for a borrow once a struct holds it. Without
-/// `std.Storable` it would also let a borrow that `x` itself holds escape unnoticed.
-priv fn own<T: std.Clone + std.Storable>(x: T) -> T {
-    let mine = x.clone()
-    mine
-}
+/// A copy that owes nothing to `x`. Where this is used, Blood 0.0.23 takes a plain `x.clone()` for a borrow.
+priv fn own<T: std.Clone>(x: T) -> T { x.clone() }

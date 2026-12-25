@@ -24,10 +24,7 @@ choices, look with a wait of 50.
 
 pub fn main() -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
-    fails {
-        std.sys.IoError, std.os.Errno, std.Malformed, std.io.TooLong
-        game.Refusal, mcp.Error, mcp.stdio.Error
-    } {
+    fails { std.os.Errno, std.Malformed, std.io.TooLong, game.Refusal, mcp.Error, mcp.stdio.Error } {
     cli.run() { seat: Seat =>
         try {
             let world = game.world.World.open(seat.table, Table { left: roll()?, right: roll()? })?
@@ -43,6 +40,10 @@ pub fn main() -> u8
         } catch {
             game.Damaged { line } => {
                 std.sys.Stdio.eprintln("Line $line of ${seat.table} is not from a game of liar's dice.")
+                1
+            }
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("${std.sys.io(kind, path).with_path(seat.table)}")
                 1
             }
             e => fail e
