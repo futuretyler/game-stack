@@ -1,0 +1,11 @@
+/// Liar's dice for two: people, scripts and AI agents share one table.
+Package {
+    name: "dice"
+    entry: "dice.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    deps: [
+        Dep { name: "game" }
+        Dep { name: "game.mcp", caps: [.Clock, .Fs, .Process, .Stdio] }
+        Dep { name: "game.world", caps: [.Clock, .Fs] }
+    ]
+}

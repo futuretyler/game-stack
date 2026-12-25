@@ -1,0 +1,101 @@
+/// Liar's dice for two. Each side hides one die. Raise the bid, or call the other side a liar.
+namespace dice
+
+@derive(Copy, Eq, Hash, Show, std.Json, cli.Value)
+pub enum Side { Left, Right }
+
+/// "At least `count` dice show `face`."
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub struct Bid { pub count: u8, pub face: u8 }
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub enum Move { Raise { bid: Bid }, Liar }
+
+/// Everything there is.
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub struct Table {
+    pub left: u8
+    pub right: u8
+    pub bid: Option<Bid> = .None
+    pub turn: Side = .Left
+    /// When this turn began.
+    pub since: game.Time = .{}
+    pub winner: Option<Side> = .None
+}
+
+/// What one side sees.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Seen {
+    pub your_die: u8
+    /// Hidden until the game is over.
+    pub their_die: Option<u8>
+    pub bid: Option<Bid>
+    pub your_turn: bool
+    /// When whoever has the turn runs out of time.
+    pub turn_ends: Option<game.Time>
+    /// Known once the game is over.
+    pub you_won: Option<bool>
+}
+
+/// A side that takes longer than this for its turn has lost.
+pub const PATIENCE: std.time.Duration = std.time.seconds(600)
+
+pub fn Side.other(side: Side) -> Side { if side is .Left { .Right } else { .Left } }
+
+fn Bid.beats(bid: Bid, standing: Option<Bid>) -> bool {
+    let .Some(last) = standing else { return true }
+    bid.count > last.count || bid.count == last.count && bid.face > last.face
+}
+
+fn Bid.holds(bid: Bid, table: Table) -> bool {
+    let (left, right) = (table.left == bid.face, table.right == bid.face)
+    if bid.count == 1 { left || right } else { left && right }
+}
+
+impl game.Players<Side, Seen, Move> for Table {
+    fn view(table: Table, you: Side) -> Option<Seen> {
+        let (yours, theirs) = if you is .Left { (table.left, table.right) } else { (table.right, table.left) }
+        let over = table.winner.is_some()
+        .Some(Seen {
+            your_die: yours
+            their_die: if over { .Some(theirs) } else { .None }
+            bid: table.bid
+            your_turn: !over && table.turn == you
+            turn_ends: table.due()
+            you_won: if table.winner is .Some(winner) { .Some(winner == you) } else { .None }
+        })
+    }
+
+    fn choices(seen: Seen, offer: (Move) -> ()) {
+        if !seen.your_turn { return }
+        for count in 1u8..=2 {
+            for face in 1u8..=6 {
+                let bid = Bid { count, face }
+                if bid.beats(seen.bid) { offer(.Raise { bid }) }
+            }
+        }
+        if seen.bid is .Some(_) { offer(.Liar) }
+    }
+
+    fn over(seen: Seen) -> bool { seen.you_won.is_some() }
+}
+
+impl game.Rules<Side, Move> for Table {
+    fn step(mut table: Table, act: game.Act<Side, Move>) {
+        match act.action {
+            .Raise(bid) => { table.bid = .Some(bid) }
+            .Liar => {
+                let honest = table.bid is .Some(bid) && bid.holds(table)
+                table.winner = .Some(if honest { act.by.other() } else { act.by })
+            }
+        }
+        table.turn = act.by.other()
+        table.since = act.at
+    }
+
+    fn due(table: Table) -> Option<game.Time> {
+        if table.winner is .None { .Some(table.since.after(PATIENCE)) } else { .None }
+    }
+
+    fn tick(mut table: Table, _at: game.Time) { table.winner = .Some(table.turn.other()) }
+}

@@ -1,0 +1,21 @@
+/// A seat at any game for any MCP client, such as Claude Code.
+Package {
+    name: "game.mcp"
+    version: "0.1.0"
+    caps: [.Clock, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "game" }
+        Dep { name: "game.world", caps: [.Clock, .Fs] }
+        Dep {
+            name: "mcp.stdio"
+            // Blood 0.0.22 is older than its own MCP packages. This is a commit of theirs that still builds with it.
+            source: .Git {
+                url: "https://github.com/anomalyco/blood.git"
+                rev: "1d679e5d654132ea44c9eb925278191f8d180a7e"
+                path: "pkg/mcp/stdio"
+            }
+            caps: [.Stdio]
+        }
+    ]
+    test_deps: [Dep { name: "toys" }]
+}

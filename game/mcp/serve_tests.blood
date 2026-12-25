@@ -1,0 +1,233 @@
+namespace game.mcp
+
+@derive(std.Json) struct Reply { content: Vec<Said>, structuredContent: std.json.Value, isError: bool = false }
+@derive(std.Json) struct Said { text: str }
+
+const HELLO: str = r#"{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}"#
+
+/// The replies to a client that takes `player`'s seat in a new game and makes `calls`: tool and arguments. Some clients
+/// show their model the text, and some the structured result, so both say the same.
+fn talk<
+    S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
+    P: std.Json + std.Eq + std.Clone,
+    V: std.Json + std.Eq,
+    A: std.Json + std.Eq + std.Clone + std.Storable,
+>(move start: S, move player: P, calls: [(str, str)]) -> Vec<str>
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    fails { std.sys.IoError, game.Damaged, mcp.Error, mcp.stdio.Error, jsonrpc.Error, std.Malformed } {
+    let world = game.world.World.open("world.jsonl", move start)?
+    defer world.close()
+    std.sys.Stdio.Capture.feed_text(request("initialize", HELLO))
+    for (tool, arguments) in calls {
+        std.sys.Stdio.Capture.feed_text(request("tools/call", "{\"name\":\"$tool\",\"arguments\":$arguments}"))
+    }
+    serve(mut world, move player, mcp.Session.Config.new("test", "1"))?
+    let said: Vec<str> = []
+    for line in std.sys.Stdio.Capture.stdout_text()?.lines()[1..] {
+        let reply = jsonrpc.parse_response(line)?.decode_result<Reply>()?
+        let text = reply.content[0].text
+        assert text == reply.structuredContent.encode()
+        assert reply.isError == text.starts_with("{\"refused\":")
+        said.push(text.clone())
+    }
+    said
+}
+
+fn request(method: str, params: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$method\",\"params\":$params}\n"
+}
+
+/// What another process does.
+@derive(Copy) enum Deed { RightBids, FileSpoils }
+
+/// A clock that moves only while the seat waits. During wait number `n`, somebody else does `deed`.
+layer Meanwhile(n: u64, deed: Deed): std.sys.Clock needs { std.sys.Fs } {
+    let ns: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let waits: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    fn now() -> u64 { ns.load(.Relaxed) }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: ns.load(.Relaxed).to_i64() } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(d: std.time.Duration) {
+        let _ = ns.fetch_add(d.ns.to_u64(), .Relaxed)
+        if waits.fetch_add(1, .Relaxed) + 1 == n {
+            provide { std.sys.Clock.Fixed } {
+                (if deed is .RightBids { right_bids()? } else { spoil()? }) catch { _ => assert false }
+            }
+        }
+    }
+}
+
+fn right_bids() needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, game.Damaged, game.Refusal } {
+    let world = game.world.World.open("world.jsonl", toys.Table.deal(4))?
+    defer world.close()
+    let turn = world.run()?.look(.Right) ?? { assert false }
+    world.answer(turn, turn.choices[0])?
+}
+
+/// Adds a line to the world's file that no game would write.
+fn spoil() needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open("world.jsonl", .ReadWrite)?
+    defer std.sys.Fs.close_quiet(move file)
+    let _ = std.sys.Fs.write_at(file, std.sys.Fs.size(file)?, "Hello.\n")?
+}
+
+fn seconds() -> f64 needs { std.sys.Clock } { std.sys.Clock.now().to_f64() / 1e9 }
+
+test "an agent sees its seat, plays it, and is told why an act is refused" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let said = talk(toys.Table.deal(4), toys.Side.Left, [
+            ("look", "{}"),
+            ("act", r#"{"turn":1,"action":9}"#),
+            ("act", r#"{"turn":1,"action":3}"#),
+            ("act", r#"{"turn":1,"action":2}"#),
+        ])?
+        let first = r#""turn":1,"view":{"hand":15,"bid":null,"scores":[0,0]},"choices":[0,1,2,3],"over":false,"now":0}"#
+        let second = r#""turn":3,"view":{"hand":7,"bid":3,"scores":[0,0]},"choices":[],"over":false,"now":0}"#
+        let illegal = "That is not open to you, so nothing happened. Choose again, or look with a wait."
+        let stale = "That turn is over, so nothing happened. Choose again from this one."
+        assert said == ["{$first", "{\"refused\":\"$illegal\",$first", "{$second", "{\"refused\":\"$stale\",$second"]
+    }
+}
+
+test "an agent that waits is answered once another process has moved" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(12, .RightBids), std.sys.Process.Test } {
+        let act = ("act", r#"{"turn":1,"action":3,"wait":50}"#)
+        let said = talk(toys.Table.deal(4), toys.Side.Left, [("look", r#"{"wait":50}"#), act.clone(), act])?
+        let seen = r#"{"turn":4,"view":{"hand":7,"bid":null,"scores":[1,0]},"choices":[0,1,2],"over":false,"now":0}"#
+        assert said[1] == seen && seconds() == 0.6
+        // The same call again answers a turn that is over.
+        assert said[2].starts_with(r#"{"refused":"That turn is over"#) && said[2].ends_with(seen[1..])
+    }
+}
+
+test "an agent is told that the game is over, and does not wait for more" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .RightBids), std.sys.Process.Test } {
+        let said = talk(toys.Table.deal(1), toys.Side.Left, [
+            ("look", "{}"),
+            ("act", r#"{"turn":1,"action":0,"wait":50}"#),
+            ("look", r#"{"wait":50}"#),
+        ])?
+        assert said[1] == r#"{"turn":4,"view":{"hand":0,"bid":null,"scores":[0,0]},"choices":[],"over":true,"now":0}"#
+        assert said[2] == said[1] && seconds() == 0.05
+    }
+}
+
+test "the number of a turn does not give away what others do in secret" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .RightBids), std.sys.Process.Test } {
+        let said = talk(toys.Table.deal(4), toys.Side.Left, [
+            ("look", "{}"),
+            ("look", r#"{"wait":1}"#),
+            ("act", r#"{"turn":1,"action":3}"#),
+        ])?
+        assert said[1] == said[0].replace("\"now\":0", "\"now\":1000000000") && seconds() == 1.0
+        assert said[2].starts_with(r#"{"turn":3,"view":{"hand":7,"bid":null,"scores":[1,0]},"choices":[0,1,2],"#)
+    }
+}
+
+test "a wait ends when its time is up, and never lasts longer than a client would" {
+    for (wait, waited) in [(2u64, 2u64), (4000, 50)] {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+            let said = talk(toys.Table.deal(4), toys.Side.Left, [
+                ("look", "{}"),
+                ("act", "{\"turn\":1,\"action\":3,\"wait\":$wait}"),
+            ])?
+            let seen = r#""view":{"hand":7,"bid":3,"scores":[0,0]},"choices":[],"over":false"#
+            assert said[1] == "{\"turn\":3,$seen,\"now\":${waited}000000000}" && seconds() == waited.to_f64()
+        }
+    }
+}
+
+test "an agent with something left to choose does not wait" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let said = talk(toys.Garden {}, "Ann", [
+            ("look", r#"{"wait":50}"#),
+            ("act", r#"{"turn":1,"action":"Water","wait":50}"#),
+        ])?
+        assert said[1].starts_with(r#"{"turn":3,"view":{"height":0,"water":1,"since":1,"said":[]},"choices":["Water"]"#)
+        assert seconds() == 0.0
+    }
+}
+
+test "an agent may do more than its choices say, as far as the rules allow" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let said = talk(toys.Garden {}, "Ann", [
+            ("look", "{}"),
+            ("act", r#"{"turn":1,"action":{"Say":{"text":"Hello."}}}"#),
+        ])?
+        assert said[1].starts_with(r#"{"turn":3,"view":{"height":0,"water":0,"since":0,"said":["Hello."]},"#)
+    }
+}
+
+test "an agent may send its action as text that holds the JSON" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let said = talk(toys.Garden { water: 2 }, "Ann", [
+            ("look", "{}"),
+            ("act", r#"{"turn":1,"action":"\"Water\"","wait":2}"#),
+            ("act", r#"{"turn":3,"action":"{\"Say\":{\"text\":\"Hello.\"}}"}"#),
+        ])?
+        assert said[2].starts_with(r#"{"turn":5,"view":{"height":0,"water":3,"since":0,"said":["Hello."]},"#)
+        assert seconds() == 2.0
+    }
+}
+
+test "an agent whose game is damaged is told so, and may ask again" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .FileSpoils), std.sys.Process.Test } {
+        let said = talk(toys.Table.deal(4), toys.Side.Left, [
+            ("look", "{}"),
+            ("look", r#"{"wait":50}"#),
+            ("act", r#"{"turn":1,"action":3}"#),
+        ])?
+        let why = "The game's file is damaged. This is an old view, and nobody can play on."
+        assert said[1] == "{\"refused\":\"$why\",${said[0][1..]}" && said[2] == said[1]
+    }
+}
+
+@derive(std.Json) struct Listed { tools: Vec<Told> }
+@derive(std.Json)
+struct Told {
+    name: str
+    description: str
+    inputSchema: std.json.Value
+    outputSchema: std.json.Value
+    annotations: Option<std.json.Value>
+}
+
+test "an agent learns from the list of tools what each one does and takes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let world = game.world.World.open("world.jsonl", toys.Table.deal(4))?
+        defer world.close()
+        std.sys.Stdio.Capture.feed_text(request("initialize", HELLO))
+        std.sys.Stdio.Capture.feed_text(request("tools/list", "{}"))
+        serve(mut world, toys.Side.Left, mcp.Session.Config.new("test", "1"))?
+        let answer = std.sys.Stdio.Capture.stdout_text()?.lines()[1].clone()
+        let tools = jsonrpc.parse_response(answer)?.decode_result<Listed>()?.tools
+        assert tools[0].name == "look" && tools[0].description.starts_with("See the game from your seat")
+        assert tools[0].annotations is .Some(hint) && hint.encode() == r#"{"readOnlyHint":true}"#
+        assert tools[1].name == "act" && tools[1].description.starts_with("Act, then see the game again")
+        assert tools[1].inputSchema.encode().contains(r#""required":["turn","action"]"#)
+    }
+}
+
+test "a player the game does not know sees nothing and may do nothing but wait" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let act = ("act", r#"{"turn":0,"action":{"dx":0,"dy":0}}"#)
+        let said = talk(toys.Grid.new(), 99u8, [("look", r#"{"wait":2}"#), act])?
+        assert seconds() == 2.0
+        assert said[0] == r#"{"turn":0,"view":null,"choices":[],"over":false,"now":2000000000}"#
+        assert said[1].starts_with(r#"{"refused":"That turn is over"#) && said[1].ends_with(said[0][1..])
+    }
+}
+
+test "arguments that make no sense are refused with a reason" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        let said = talk(toys.Table.deal(4), toys.Side.Left, [
+            ("look", r#"{"wait":"long"}"#),
+            ("look", r#"{"cards":"all"}"#),
+            ("act", "{}"),
+            ("act", r#"{"turn":1,"action":0,"why":"luck"}"#),
+        ])?
+        let seen = r#","turn":1,"view":{"hand":15,"bid":null,"scores":[0,0]},"choices":[0,1,2,3],"over":false,"now":0}"#
+        assert said.len() == 4
+        assert said.all { text => text.starts_with(r#"{"refused":"Bad arguments: "#) && text.ends_with(seen) }
+    }
+}

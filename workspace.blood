@@ -1,4 +1,4 @@
 Workspace {
-    members: ["examples/nim", "game", "game/world", "tests/race", "tests/toys"]
+    members: ["examples/dice", "examples/nim", "game", "game/mcp", "game/world", "tests/race", "tests/toys"]
     toolchain: "0.0.22"
 }
