@@ -78,7 +78,9 @@ priv fn judge(file: str) -> bool
             std.sys.Stdio.eprintln("Writer $writer stopped by itself. ${ends[writer].stderr}")
             return false
         }
-        for line in ends[writer].stdout.lines() {
+        // What a killed process said can stop in the middle of a line.
+        let said = ends[writer].stdout
+        for line in said[..std.bytes.rfind_byte(said, '\n') ?? 0].lines() {
             let total: u64 = std.num.parse_u64(line)?
             if total >= acts.len() || acts[total].by != writer {
                 std.sys.Stdio.eprintln("The world confirmed act $total to writer $writer, and does not have it.")
