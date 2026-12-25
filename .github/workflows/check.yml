@@ -27,3 +27,13 @@ jobs:
         run: |
           blood build tests/race --release -o out/race
           out/race "$RUNNER_TEMP/race.jsonl"
+      - name: Open the web page, and check that the rules answer it
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          blood build web --release --cdylib --target wasm32 -o examples/web/nim.wasm
+          python3 -m http.server --bind localhost --directory examples/web &
+          curl --silent --retry 9 --retry-delay 1 --retry-connrefused localhost:8000 > /dev/null
+          # Chrome's virtual time doesn't wait for a module that compiles in the background.
+          google-chrome --headless --js-flags=--no-wasm-async-compilation --virtual-time-budget=5000 \
+            --dump-dom http://localhost:8000 | grep "Take 3"

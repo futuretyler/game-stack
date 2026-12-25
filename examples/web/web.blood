@@ -1,0 +1,29 @@
+/// Plays nim for a web page. The page keeps the game as text and sends it along with each question.
+namespace web
+
+/// What a side asks: the game so far, and how many sticks it takes, if any.
+@derive(std.Json) @std.Json(deny_unknown_fields)
+priv struct Asked { recording: Option<str>, side: nim.Side, take: Option<u64> }
+
+/// The game after that, and what the side sees and may do then.
+@derive(std.Json)
+priv struct Told { recording: str, view: nim.Seen, choices: Vec<u64>, over: bool }
+
+/// Writes the answer to `out` and returns its length. If `out` is shorter than that, the end is missing. Returns 0 if
+/// the rules refuse or the question is damaged.
+@export("nim_play")
+pub fn nim_play(question: [u8], mut out: [u8]) -> u32 {
+    let told: Option<Told> = try play(question)
+    let length: u64 = 0
+    if told is .Some(answer) { std.Json.to_json(answer, mut out, mut length) }
+    length.to_u32()
+}
+
+priv fn play(question: [u8]) -> Told fails { std.json.Bad, game.Damaged, game.Refusal } {
+    let asked: Asked = std.json.decode_bytes(question)?
+    let run: game.Run<nim.Pile, nim.Side, u64> = game.Run.new(nim.Pile { sticks: 21 })
+    if asked.recording is .Some(text) { run = game.Run.decode(text)? }
+    if asked.take is .Some(n) { run.act(asked.side, n)? }
+    let turn = run.look(asked.side) ?? { fail game.Refusal.Illegal }
+    Told { recording: run.encode(), view: turn.view, choices: turn.choices.clone(), over: turn.over }
+}

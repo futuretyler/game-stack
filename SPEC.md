@@ -35,7 +35,7 @@ Such an engine implements `Players` and asks with `game.look`. These rules are f
 ## Limits
 
 - **How long a reply takes is not a secret.** The more happens out of a player's sight, the longer the next reply can take. If you seat strangers and that matters, make your program take the same time for every reply.
-- **The file of a world holds every hidden fact.** Only its owner's account may read it. An agent that can open files under that account can read it too.
+- **A recording holds every hidden fact.** Only the owner's account may read the file of a world, but an agent that can open files under that account can read it too. A web page that keeps a recording shows it to whoever opens the page.
 - **A world lives on one machine.** Processes share it through file locks, and the engine needs a hard link to begin a new world. So keep the file on a local disk. A world lets any process that opens it act for any player. To seat somebody elsewhere, run a program next to the file that checks who they are and sends them only their own turn.
 - **Nobody plays for a player who is away.** Let `due` end their turn if the others should not have to wait.
 - **A world trusts the system clock.** If somebody acts while the clock is ahead, or looks then and acts later, the game keeps that time until the clock has caught up.

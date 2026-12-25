@@ -34,5 +34,6 @@ blood test
 - If you change how a state changes, follow [Change a mechanic](.agents/skills/change-mechanic/SKILL.md).
 - If you change code that runs for every act, run `blood bench game` before and after. Report both, and what limits the speed.
 - If you change `game/world`, run the race too: `blood build tests/race --release -o out/race && out/race "$(mktemp -d)/race.jsonl"`.
+- If you change `examples/web`, build [the page](README.md#put-it-in-a-web-page) and play a game. CI only checks that it opens.
 - If you change a public name, use it from a package outside this workspace. Commit first. Then add the engine to that package, with a `file://` URL that points to your clone. Blood permits that with `BLOOD_PKG_ALLOW_LOCAL=1`.
 - If you remove a feature, check that the rest still works and that the feature is gone.

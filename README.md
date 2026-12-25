@@ -197,6 +197,19 @@ Then start Claude Code in the same folder in a second terminal, and ask it to pl
 
 The seat doesn't show your die until the game is over. But the file holds both dice, and an agent that can run commands can read any file that your account can. Claude Code is such an agent. If the game must stay secret, use an agent that can't read files.
 
+## Put it in a web page
+
+Blood also compiles to WebAssembly, so a web page can run the same rules. These commands build [a page that plays Nim](examples/web/index.html) and serve it at http://localhost:8000. The build needs `wasm-ld`, which comes with LLVM's `lld`.
+
+```sh
+blood build web --release --cdylib --target wasm32 -o examples/web/nim.wasm
+python3 -m http.server --bind localhost --directory examples/web
+```
+
+[One function](examples/web/web.blood) connects the page to the engine. The page sends the game so far and an action, both as text. It gets back the longer game, and what the player now sees and may do. The recording is all that the page keeps. After a reload the game goes on, and Undo cuts the last lines off the recording.
+
+Whoever opens the page can read the whole recording. If your game has hidden facts, keep it on a server and send the page only its player's turn.
+
 ## Keep your own engine
 
 If another engine keeps the state of the game, implement `Players` and leave out `Rules`. Get a player's turn with `game.look`. Before you carry out an answer, check it with `turn.judge` against the state as it is by then. Here `scene` is the state of the other engine, and `ask` and `carry_out` are functions of your own.
@@ -239,7 +252,7 @@ blood pkg add github:futuretyler/game-stack --branch=main --path=game/mcp --name
 
 Pin the compiler too, with `toolchain: "0.0.22"` in `package.blood`. In a workspace, put `grants` and `toolchain` into `workspace.blood` instead.
 
-Blood also builds C libraries and WebAssembly modules, so a web page or an engine in another language can use your game. Export a function that reads a recording and an act as text, and writes the longer recording and the next turn into a buffer. `blood guide ffi` shows how to export one. WebAssembly also needs `wasm-ld` from LLVM.
+Blood builds C libraries too, so an engine in another language can use your game. Export a function like [`nim_play`](examples/web/web.blood). `blood guide ffi` has the details.
 
 ## Speed
 

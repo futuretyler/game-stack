@@ -2,6 +2,7 @@
 out/
 *.jsonl
 *.log
+*.wasm
 .DS_Store
 .env
 .env.*
