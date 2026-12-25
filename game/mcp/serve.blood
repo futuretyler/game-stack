@@ -71,14 +71,16 @@ priv fn tools() -> mcp.Catalog fails { mcp.Error } {
 /// Serves `player`'s seat at a world as an MCP server with two tools, `look` and `act`, on standard input and output
 /// until the client leaves. The tools say nothing about the rules, so say in `config.instructions` how the game is
 /// played. Each client runs a process of its own, and they all meet in the world's file.
+///
+/// If your program prints to standard output after this, call `std.sys.Process.ignore_sigpipe()` first. Otherwise the
+/// system kills it if the client is gone.
 pub fn serve<
     S: game.Players<P, V, A> + game.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
     V: std.Json + std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
 >(mut world: game.world.World<S, P, A>, move player: P, move config: mcp.Session.Config)
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { mcp.Error, mcp.stdio.Error } {
-    std.sys.Process.ignore_sigpipe()
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { mcp.Error, mcp.stdio.Error } {
     let client = mcp.Session.new(move config, tools()?)?
     let runner = mcp.stdio.Runner.new()
     let seat: Seat<P, V, A> = Seat { player }

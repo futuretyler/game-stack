@@ -2,7 +2,7 @@
 Package {
     name: "game.mcp"
     version: "0.1.0"
-    caps: [.Clock, .Fs, .Process, .Stdio]
+    caps: [.Clock, .Fs, .Stdio]
     deps: [
         Dep { name: "game" }
         Dep { name: "game.world", caps: [.Clock, .Fs] }

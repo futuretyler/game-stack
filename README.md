@@ -241,7 +241,7 @@ grants: [Grant { via: ["game.mcp", "mcp.stdio"], caps: [.Stdio] }]
 ```
 
 ```sh
-blood pkg add github:futuretyler/game-stack --branch=main --path=game/mcp --name=game.mcp --caps=Clock,Fs,Process,Stdio
+blood pkg add github:futuretyler/game-stack --branch=main --path=game/mcp --name=game.mcp --caps=Clock,Fs,Stdio
 ```
 
 | Package | What it adds | What it needs |

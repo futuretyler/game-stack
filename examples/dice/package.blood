@@ -5,7 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
     deps: [
         Dep { name: "game" }
-        Dep { name: "game.mcp", caps: [.Clock, .Fs, .Process, .Stdio] }
+        Dep { name: "game.mcp", caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "game.world", caps: [.Clock, .Fs] }
     ]
 }

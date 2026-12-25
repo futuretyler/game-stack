@@ -13,7 +13,7 @@ fn talk<
     V: std.Json + std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
 >(move start: S, move player: P, calls: [(str, str)]) -> Vec<str>
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl }
     fails { std.sys.IoError, game.Damaged, mcp.Error, mcp.stdio.Error, jsonrpc.Error, std.Malformed } {
     let world = game.world.World.open("world.jsonl", move start)?
     defer world.close()
@@ -74,7 +74,7 @@ fn spoil() needs { std.sys.Fs } fails { std.sys.IoError } {
 fn seconds() -> f64 needs { std.sys.Clock } { std.sys.Clock.now().to_f64() / 1e9 }
 
 test "an agent sees its seat, plays it, and is told why an act is refused" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let said = talk(toys.Table.deal(4), toys.Side.Left, [
             ("look", "{}"),
             ("act", r#"{"turn":1,"action":9}"#),
@@ -90,7 +90,7 @@ test "an agent sees its seat, plays it, and is told why an act is refused" {
 }
 
 test "an agent that waits is answered once another process has moved" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(12, .RightBids), std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(12, .RightBids) } {
         let act = ("act", r#"{"turn":1,"action":3,"wait":50}"#)
         let said = talk(toys.Table.deal(4), toys.Side.Left, [("look", r#"{"wait":50}"#), act.clone(), act])?
         let seen = r#"{"turn":4,"view":{"hand":7,"bid":null,"scores":[1,0]},"choices":[0,1,2],"over":false,"now":0}"#
@@ -101,7 +101,7 @@ test "an agent that waits is answered once another process has moved" {
 }
 
 test "an agent is told that the game is over, and does not wait for more" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .RightBids), std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .RightBids) } {
         let said = talk(toys.Table.deal(1), toys.Side.Left, [
             ("look", "{}"),
             ("act", r#"{"turn":1,"action":0,"wait":50}"#),
@@ -113,7 +113,7 @@ test "an agent is told that the game is over, and does not wait for more" {
 }
 
 test "the number of a turn does not give away what others do in secret" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .RightBids), std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .RightBids) } {
         let said = talk(toys.Table.deal(4), toys.Side.Left, [
             ("look", "{}"),
             ("look", r#"{"wait":1}"#),
@@ -126,7 +126,7 @@ test "the number of a turn does not give away what others do in secret" {
 
 test "a wait ends when its time is up, and never lasts longer than a client would" {
     for (wait, waited) in [(2u64, 2u64), (4000, 50)] {
-        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
             let said = talk(toys.Table.deal(4), toys.Side.Left, [
                 ("look", "{}"),
                 ("act", "{\"turn\":1,\"action\":3,\"wait\":$wait}"),
@@ -138,7 +138,7 @@ test "a wait ends when its time is up, and never lasts longer than a client woul
 }
 
 test "an agent with something left to choose does not wait" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let said = talk(toys.Garden {}, "Ann", [
             ("look", r#"{"wait":50}"#),
             ("act", r#"{"turn":1,"action":"Water","wait":50}"#),
@@ -149,7 +149,7 @@ test "an agent with something left to choose does not wait" {
 }
 
 test "an agent may do more than its choices say, as far as the rules allow" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let said = talk(toys.Garden {}, "Ann", [
             ("look", "{}"),
             ("act", r#"{"turn":1,"action":{"Say":{"text":"Hello."}}}"#),
@@ -159,7 +159,7 @@ test "an agent may do more than its choices say, as far as the rules allow" {
 }
 
 test "an agent may send its action as text that holds the JSON" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let said = talk(toys.Garden { water: 2 }, "Ann", [
             ("look", "{}"),
             ("act", r#"{"turn":1,"action":"\"Water\"","wait":2}"#),
@@ -171,7 +171,7 @@ test "an agent may send its action as text that holds the JSON" {
 }
 
 test "an agent whose game is damaged is told so, and may ask again" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .FileSpoils), std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Meanwhile(1, .FileSpoils) } {
         let said = talk(toys.Table.deal(4), toys.Side.Left, [
             ("look", "{}"),
             ("look", r#"{"wait":50}"#),
@@ -193,7 +193,7 @@ struct Told {
 }
 
 test "an agent learns from the list of tools what each one does and takes" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let world = game.world.World.open("world.jsonl", toys.Table.deal(4))?
         defer world.close()
         std.sys.Stdio.Capture.feed_text(request("initialize", HELLO))
@@ -209,7 +209,7 @@ test "an agent learns from the list of tools what each one does and takes" {
 }
 
 test "a player the game does not know sees nothing and may do nothing but wait" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let act = ("act", r#"{"turn":0,"action":{"dx":0,"dy":0}}"#)
         let said = talk(toys.Grid.new(), 99u8, [("look", r#"{"wait":2}"#), act])?
         assert seconds() == 2.0
@@ -219,7 +219,7 @@ test "a player the game does not know sees nothing and may do nothing but wait" 
 }
 
 test "arguments that make no sense are refused with a reason" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Test } {
         let said = talk(toys.Table.deal(4), toys.Side.Left, [
             ("look", r#"{"wait":"long"}"#),
             ("look", r#"{"cards":"all"}"#),
