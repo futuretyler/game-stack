@@ -20,7 +20,7 @@
 - **Let `tick` move `due` past the moment it is given, or to `.None`.** The program stops if more than ten thousand ticks fall on one moment. Overdue ticks all fall on one moment too, so don't let `due` begin far in the past.
 - **Use a start, players, and actions that JSON can carry.** It has no NaN, no infinity, and no option inside an option, and Blood reads at most 128 levels of nesting. A world refuses an action that can't be read back. A run finds out when `decode` refuses its recording. But `.Some(.None)`, and `.Some` of a NaN or an infinity, come back as `.None`, often without an error.
 - **Prefer whole numbers.** Two machines, or two versions of Blood, may not agree on the last digit of a sine. The digest shows that they differ, but it can't correct them.
-- **Keep old rules for old recordings.** After a change to the rules, a recording is refused at the first line that comes out differently. What has happened in a world since its last act has no line yet, so new rules change that without an error. Put a version of the rules into the start if you plan to change them.
+- **Keep old rules for old recordings.** After a change to the rules, a recording is refused at the first line that comes out differently. Earlier recordings lack the `after` checksum on the first line, so that line cannot detect a change to the result at time zero. What has happened in a world since its last act has no line yet, so new rules change that without an error. Put a version of the rules into the start if you plan to change them.
 
 ## Engines that keep their own state
 
@@ -35,7 +35,7 @@ Such an engine implements `Players` and asks with `bloodrush.look`. These rules 
 ## Limits
 
 - **How long a reply takes is not a secret.** The more happens out of a player's sight, the longer the next reply can take. If you seat strangers and that matters, make your program take the same time for every reply.
-- **A recording holds every hidden fact.** Only the owner's account may read the file of a world, but an agent that can open files under that account can read it too. A web page that keeps a recording shows it to whoever opens the page.
+- **A recording holds every hidden fact.** When a world opens, it checks the file's permission bits. It refuses group or other read or write access. Keep the file private after opening it and check any separate access control lists yourself. An agent that runs under the owner's account can read the file too. A web page that keeps a recording shows it to whoever opens the page.
 - **A world lives on one machine.** Processes share it through file locks, and the engine needs a hard link to begin a new world. So keep the file on a local disk. A world lets any process that opens it act for any player. To seat somebody elsewhere, run a program next to the file that checks who they are and sends them only their own turn.
 - **Nobody plays for a player who is away.** Let `due` end their turn if the others should not have to wait.
 - **A world trusts the system clock.** If somebody acts while the clock is ahead, or looks then and acts later, the game keeps that time until the clock has caught up.

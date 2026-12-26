@@ -4,7 +4,7 @@ priv struct Seat<P, V, A> {
     player: P
     /// What the client was shown last.
     turn: Option<bloodrush.Turn<P, V, A>> = .None
-    /// Goes up when the client acts or has something new to see. It must not go up otherwise, because that would give
+    /// Goes up when the player acts or has something new to see. It must not go up otherwise, because that would give
     /// away that something happened out of its sight.
     number: u64 = 0
     now: bloodrush.Time = .{}
@@ -15,10 +15,13 @@ priv struct Look { wait: u64 = 0 }
 @derive(Copy, std.Json) @std.Json(deny_unknown_fields)
 priv struct Act<A> { turn: u64, action: A, wait: u64 = 0 }
 
+priv enum Outcome { Looked, Acted { wait: u64 }, Refused { why: str } }
+
 /// What both tools return.
 @derive(std.Json)
 priv struct Seen {
-    @std.Json(omit_empty) refused: Option<str>
+    @std.Json(omit_empty) refused: Option<str> = .None
+    @std.Json(omit_empty) warning: Option<str> = .None
     turn: u64
     @std.Json(raw) view: str
     @std.Json(raw) choices: str
@@ -40,7 +43,8 @@ priv const LOOK_TAKES: str = """
 priv const ACT: str = """
 Act, then see the game again.
 Send the `turn` you were shown and one of its `choices` as listed, or another action that the instructions allow.
-If something went wrong, `refused` says what.
+If the action was refused, `refused` says why.
+If you get a `warning`, the action counted but the view is old. Look again before you act.
 With `wait`, holds on for up to that many seconds if you are left without a choice, until there is something new to see.
 """
 priv const ACT_TAKES: str = """
@@ -52,7 +56,8 @@ priv const ACT_TAKES: str = """
 
 priv const SEEN: str = """
 {"type": "object", "required": ["turn", "view", "choices", "over", "now"], "properties": {
-    "refused": {"type": "string"}, "turn": {"type": "integer"}, "view": {}, "choices": {"type": "array"},
+    "refused": {"type": "string"}, "warning": {"type": "string"},
+    "turn": {"type": "integer"}, "view": {}, "choices": {"type": "array"},
     "over": {"type": "boolean"}, "now": {"type": "integer"}}}
 """
 
@@ -97,18 +102,37 @@ priv fn Seat.reply<
     A: std.Json + std.Eq + std.Clone + std.Storable,
 >(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, call: mcp.Tool.Call) -> mcp.Tool.Result
     needs { std.sys.Clock, std.sys.Fs } fails { mcp.Error } {
-    let refused: Option<str> = try {
-        let why = seat.follow(mut world, call)?
-        if why is .Some(_) { seat.look(mut world, 0)? }
-        why
+    let confirmed = false
+    let problem: Option<str> = try {
+        let outcome = seat.follow(mut world, call)?
+        match move outcome {
+            .Looked => .None
+            .Refused(why) => {
+                seat.look(mut world, 0)?
+                .Some(why)
+            }
+            .Acted(wait) => {
+                confirmed = true
+                seat.look(mut world, 0, true)?
+                let can_play = seat.turn is .Some(turn) && !turn.choices.is_empty()
+                if wait > 0 && !can_play { seat.look(mut world, wait)? }
+                .None
+            }
+        }
     } catch {
         // The seat stays. The client can say what is wrong, and somebody may put it right. It is not told which line,
         // because that would give away how many acts it has not seen.
         bloodrush.Damaged { .. } => .Some("The game's file is damaged. This is an old view, and nobody can play on.")
         e => .Some("The game's file is out of reach: $e. This is an old view, so look again before you act.")
     }
-    let status = if refused is .Some(_) { mcp.Tool.Status.Error } else { mcp.Tool.Status.Ok }
-    let seen = mcp.JsonObject.parse(std.json.encode(seat.seen(move refused)))?
+    let reply = seat.seen()
+    if confirmed && problem is .Some(why) {
+        reply.warning = .Some("Your action counted. $why")
+    } else {
+        reply.refused = move problem
+    }
+    let status = if reply.refused is .Some(_) { mcp.Tool.Status.Error } else { mcp.Tool.Status.Ok }
+    let seen = mcp.JsonObject.parse(std.json.encode(reply))?
     mcp.Tool.Result { content: [.Text(seen.as_str().to_owned())], structured: .Some(seen), status }
 }
 
@@ -118,24 +142,25 @@ priv fn Seat.follow<
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, call: mcp.Tool.Call) -> Option<str>
+>(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, call: mcp.Tool.Call) -> Outcome
     needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     if call.name == "look" {
-        let look: Look = call.decode() catch { bad => return .Some("Bad arguments: ${bad.format()}.") }
+        let look: Look = call.decode() catch { bad => return .Refused("Bad arguments: ${bad.format()}.") }
         seat.look(mut world, look.wait)?
+        .Looked
     } else {
         let act: Act<A> = call.decode() catch {
-            bad => unquoted<A>(call) ?? { return .Some("Bad arguments: ${bad.format()}.") }
+            bad => unquoted<A>(call) ?? { return .Refused("Bad arguments: ${bad.format()}.") }
         }
         seat.act(mut world, act) catch {
             bloodrush.Refusal.Stale =>
-                return .Some("That turn is over, so nothing happened. Choose again from this one.")
+                return .Refused("That turn is over, so nothing happened. Choose again from this one.")
             bloodrush.Refusal.Illegal =>
-                return .Some("That is not open to you, so nothing happened. Choose again, or look with a wait.")
+                return .Refused("That is not open to you, so nothing happened. Choose again, or look with a wait.")
             e => fail e
         }
+        .Acted(act.wait)
     }
-    .None
 }
 
 /// Some clients send an action as text that holds the JSON.
@@ -150,11 +175,13 @@ priv fn Seat.look<
     P: std.Json + std.Eq + std.Clone,
     V: std.Eq,
     A: std.Json + std.Eq + std.Clone + std.Storable,
->(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, wait: u64)
+>(mut seat: Seat<P, V, A>, mut world: bloodrush.world.World<S, P, A>, wait: u64, after_act: bool = false)
     needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged } {
     let game = world.wait(seat.player, seat.turn, std.time.seconds(std.num.min(wait, MAX_WAIT).to_i64()))?
     let turn = game.look(seat.player.clone())
-    if turn != seat.turn { seat.number += 1 }
+    // Another client can act for this player without changing the view. Our own act already retired its number.
+    let acted_elsewhere = !after_act && seat.turn is .Some(last) && game.acted_since(last)
+    if turn != seat.turn || acted_elsewhere { seat.number += 1 }
     seat.turn = move turn
     // A finer clock could give away an act out of the client's sight.
     seat.now = bloodrush.Time { ns: game.now().ns / SECOND * SECOND }
@@ -172,16 +199,13 @@ priv fn Seat.act<
     if act.turn != seat.number { fail .Stale }
     world.answer(seat.turn ?? { fail .Stale }, act.action.clone())?
     seat.number += 1
-    seat.look(mut world, 0)?
-    if seat.turn is .Some(turn) && !turn.choices.is_empty() { return }
-    seat.look(mut world, act.wait)?
 }
 
 /// A player whom the game does not know has no view.
-priv fn Seat.seen<P, V: std.Json, A: std.Json>(seat: Seat<P, V, A>, move refused: Option<str>) -> Seen {
+priv fn Seat.seen<P, V: std.Json, A: std.Json>(seat: Seat<P, V, A>) -> Seen {
     let (view, choices, over) = match seat.turn {
         .Some(turn) => (std.json.encode(turn.view), std.json.encode(turn.choices), turn.over)
         .None => ("null", "[]", false)
     }
-    Seen { refused, turn: seat.number, view, choices, over, now: seat.now }
+    Seen { turn: seat.number, view, choices, over, now: seat.now }
 }
