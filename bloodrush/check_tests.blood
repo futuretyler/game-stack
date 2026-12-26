@@ -89,18 +89,18 @@ test "a check notices rules that depend on something outside the state" {
 }
 
 test "a check lets what is due happen, or somebody act first" {
-    assert check([Fuse {}], [0u8], { fuse, over => over == (fuse.cut || fuse.blown is .Some(_)) }) == 3
-    let flaw = try explore([Fuse {}], [0u8], { fuse, _ => fuse.blown is .None }, 100)
+    assert check([toys.Fuse {}], [0u8], { fuse, over => over == (fuse.cut || fuse.blown is .Some(_)) }) == 3
+    let flaw = try explore([toys.Fuse {}], [0u8], { fuse, _ => fuse.blown is .None }, 100)
     assert flaw is .Err(.Broken(way)) && way == "after tick"
 }
 
 test "a check begins once everything has happened that is due at the start" {
-    assert check([Fuse { blows: at(0) }], [0u8], { fuse, over => over && !fuse.cut }) == 1
+    assert check([toys.Fuse { blows: at(0) }], [0u8], { fuse, over => over && !fuse.cut }) == 1
 }
 
 test "a game goes on for as long as something is due, even if nobody can act" {
     let nobody: Vec<u8> = []
-    assert check([Fuse {}], nobody, { fuse, over => over == fuse.blown.is_some() }) == 2
+    assert check([toys.Fuse {}], nobody, { fuse, over => over == fuse.blown.is_some() }) == 2
 }
 
 /// A clock that strikes when nobody has wound it for ten nanoseconds, and stops at the second stroke.

@@ -154,29 +154,6 @@ test "what falls due happens at its own moment, however seldom the host lets tim
     assert once.state() == toys.Garden { height: 2, since: at(1).after(std.time.seconds(7200)) }
 }
 
-/// A fuse that blows at a set time, or at once if it is lit after that. Somebody may cut it first.
-@derive(Copy, Eq, Hash, Show, std.Json)
-struct Fuse { blows: Time = .{ ns: 10 }, lit: bool = true, cut: bool = false, blown: Option<Time> = .None }
-@derive(Copy, Eq, Show, std.Json) enum Deed { Light, Cut }
-
-impl Players<u8, Fuse, Deed> for Fuse {
-    fn view(fuse: Fuse, _who: u8) -> Option<Fuse> { .Some(fuse) }
-    fn choices(seen: Fuse, offer: (Deed) -> ()) {
-        if !Players.over<Fuse>(seen) { offer(if seen.lit { .Cut } else { .Light }) }
-    }
-    fn over(seen: Fuse) -> bool { seen.cut || seen.blown.is_some() }
-}
-
-impl Rules<u8, Deed> for Fuse {
-    fn step(mut fuse: Fuse, act: Act<u8, Deed>) {
-        if act.action is .Light { fuse.lit = true } else { fuse.cut = true }
-    }
-    fn due(fuse: Fuse) -> Option<Time> {
-        if fuse.lit && !fuse.cut && fuse.blown is .None { .Some(fuse.blows) } else { .None }
-    }
-    fn tick(mut fuse: Fuse, at: Time) { fuse.blown = .Some(at) }
-}
-
 /// Beats every `every` nanoseconds, for ever. Whoever listens may clap.
 @derive(Copy, Eq, Hash, Show, std.Json) struct Beat { every: u64 = 1, beats: u64 = 0 }
 
@@ -193,12 +170,12 @@ impl Rules<u8, u8> for Beat {
 }
 
 test "what is due at the start happens at the start" {
-    let run: Run<Fuse, u8, Deed> = Run.new(Fuse { blows: at(0) })
+    let run: Run<toys.Fuse, u8, toys.Deed> = Run.new(toys.Fuse { blows: at(0) })
     assert run.state().blown == .Some(at(0)) && run.now() == at(0)
 }
 
 test "what is overdue happens at once, and not in the past" {
-    let run: Run<Fuse, u8, Deed> = Run.new(Fuse { lit: false })
+    let run: Run<toys.Fuse, u8, toys.Deed> = Run.new(toys.Fuse { lit: false })
     run.advance(at(20))
     run.act(0, .Light)?
     assert run.state().blown == .Some(at(21)) && run.now() == at(21)
@@ -206,14 +183,15 @@ test "what is overdue happens at once, and not in the past" {
 }
 
 test "an act at the last moment is in time, and one after it is not" {
-    let run: Run<Fuse, u8, Deed> = Run.new(Fuse {})
+    let run: Run<toys.Fuse, u8, toys.Deed> = Run.new(toys.Fuse {})
     run.advance(at(9))
     let late = run.clone()
     run.act(0, .Cut)?
-    assert run.now() == at(10) && run.state() == Fuse { cut: true }
+    assert run.now() == at(10)
+    assert run.state() == toys.Fuse { cut: true }
     late.advance(at(10))
     assert (try late.act(0, .Cut)) is .Err(.Illegal)
-    assert late.state() == Fuse { blown: .Some(at(10)) }
+    assert late.state() == toys.Fuse { blown: .Some(at(10)) }
 }
 
 test "a game may change by itself as often as it likes, one moment after another" {
@@ -224,11 +202,12 @@ test "a game may change by itself as often as it likes, one moment after another
 }
 
 test "a run can be asked what will be, and does not change" {
-    let run: Run<Fuse, u8, Deed> = Run.new(Fuse {})
-    assert run.at(at(9)) == Fuse {}
-    assert run.at(at(10)) == Fuse { blown: .Some(at(10)) }
-    assert run.at(at(std.u64.MAX)) == Fuse { blown: .Some(at(10)) }
-    assert run.now() == at(0) && run.state() == Fuse {}
+    let run: Run<toys.Fuse, u8, toys.Deed> = Run.new(toys.Fuse {})
+    assert run.at(at(9)) == toys.Fuse {}
+    assert run.at(at(10)) == toys.Fuse { blown: .Some(at(10)) }
+    assert run.at(at(std.u64.MAX)) == toys.Fuse { blown: .Some(at(10)) }
+    assert run.now() == at(0)
+    assert run.state() == toys.Fuse {}
 }
 
 test "a time too far off to count to is the end of time" {
@@ -237,7 +216,7 @@ test "a time too far off to count to is the end of time" {
 }
 
 test "time never runs backwards, except to rewind" {
-    let run: Run<Fuse, u8, Deed> = Run.new(Fuse {})
+    let run: Run<toys.Fuse, u8, toys.Deed> = Run.new(toys.Fuse {})
     run.advance(at(5))
     run.advance(at(3))
     assert run.now() == at(5)

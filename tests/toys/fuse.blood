@@ -1,0 +1,34 @@
+/// A fuse that blows at a set time, or at once if it is lit after that. Somebody may cut it first.
+namespace toys
+
+@derive(Copy, Eq, Hash, Show, std.Json)
+pub struct Fuse {
+    pub blows: bloodrush.Time = .{ ns: 10 }
+    pub lit: bool = true
+    pub cut: bool = false
+    pub blown: Option<bloodrush.Time> = .None
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Deed { Light, Cut }
+
+impl bloodrush.Players<u8, Fuse, Deed> for Fuse {
+    fn view(fuse: Fuse, _who: u8) -> Option<Fuse> { .Some(fuse) }
+    fn choices(seen: Fuse, offer: (Deed) -> ()) {
+        if !bloodrush.Players.over<Fuse>(seen) { offer(if seen.lit { .Cut } else { .Light }) }
+    }
+    fn over(seen: Fuse) -> bool { seen.cut || seen.blown.is_some() }
+}
+
+impl bloodrush.Rules<u8, Deed> for Fuse {
+    fn step(mut fuse: Fuse, act: bloodrush.Act<u8, Deed>) {
+        match act.action {
+            .Light => fuse.lit = true
+            .Cut => fuse.cut = true
+        }
+    }
+    fn due(fuse: Fuse) -> Option<bloodrush.Time> {
+        if fuse.lit && !fuse.cut && fuse.blown is .None { .Some(fuse.blows) } else { .None }
+    }
+    fn tick(mut fuse: Fuse, at: bloodrush.Time) { fuse.blown = .Some(at) }
+}
