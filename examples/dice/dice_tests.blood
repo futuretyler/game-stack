@@ -26,6 +26,43 @@ test "each turn has ten minutes of its own" {
     assert run.state().winner == .Some(.Left)
 }
 
+fn left_bids() needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
+    let world = bloodrush.world.World.open("dice.jsonl", Table { left: 2, right: 5 })?
+    defer world.close()
+    let turn = world.run()?.look(.Left) ?? { assert false }
+    world.answer(turn, bid(1, 2))?
+}
+
+/// Left bids a second before time runs out, just as Right checks the clock.
+layer BidAtDeadline: std.sys.Clock needs { std.sys.Fs } {
+    let reads: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp {
+        if reads.fetch_add(1, .Relaxed) == 0 {
+            provide { std.sys.Clock.Test } {
+                std.sys.Clock.Test.advance(std.time.seconds(599))
+                left_bids() catch { _ => assert false }
+            }
+        }
+        std.time.Timestamp { ns: PATIENCE.ns }
+    }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { assert false }
+}
+
+test "a side waiting at the deadline sees a bid made in time and only its own die" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let world = bloodrush.world.World.open("dice.jsonl", Table { left: 2, right: 5 })?
+        defer world.close()
+        let last = world.run()?.look(.Right)
+        provide { BidAtDeadline } {
+            let turn = world.wait(.Right, last, std.time.seconds(1))?.look(.Right) ?? { assert false }
+            assert turn.view.their_die is .None && turn.view.your_die == 5
+            assert !turn.over && turn.view.your_turn && turn.view.bid == .Some(Bid { count: 1, face: 2 })
+        }
+    }
+}
+
 test "however the sides play, and however long they take, somebody wins and only then are the dice shown" {
     let deals = [Table { left: i % 6 + 1, right: i / 6 + 1 } for i in 0u8..36]
     let sides = [Side.Left, Side.Right]

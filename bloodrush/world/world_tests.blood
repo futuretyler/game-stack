@@ -72,9 +72,17 @@ test "nobody opens a world or reads news while another process writes, or acts w
         let world = open("table.jsonl")?
         defer world.close()
         let turn = look(mut world, .Right)?
-        play_round("table.jsonl")?
         let other = std.sys.Fs.open("table.jsonl", .ReadWrite)?
         defer std.sys.Fs.close_quiet(move other)
+        // A writer can already have timed its act before the file grows.
+        std.sys.Fs.lock(other, .Exclusive)?
+        let blocked = try {
+            let _ = world.run()?
+            false
+        } catch { std.sys.IoError { kind: .WouldBlock, .. } => true, e => fail e }
+        assert blocked
+        std.sys.Fs.lock(other, .Unlock)?
+        play_round("table.jsonl")?
         for (lock, waiting) in [(std.os.FlockMode.Exclusive, 3u64), (.Shared, 1)] {
             std.sys.Fs.lock(other, lock)?
             // This file system fails where a real one would wait.
@@ -110,6 +118,29 @@ test "a world works on a real disk too, and nobody but its owner may read the fi
             defer again.close()
             assert again.run()?.state().scores == [1, 0]
             assert std.sys.Fs.stat(path)?.mode & 0o077 == 0
+        }?
+    }
+}
+
+test "a world refuses a recording that other accounts can read or write and leaves it alone" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Test } {
+        std.test.with_temp_dir("world") { dir =>
+            let path = "$dir/table.jsonl"
+            play_round(path)?
+            let before = std.sys.Fs.read(path)?
+            let file = std.sys.Fs.open(path, .ReadWrite)?
+            defer std.sys.Fs.close_quiet(move file)
+            for mode in [0o644u32, 0o640, 0o620, 0o604, 0o602] {
+                std.sys.set_file_mode(file, mode)?
+                let denied = try {
+                    open(path)?.close()
+                    false
+                } catch { std.sys.IoError { kind: .Denied, .. } => true, e => fail e }
+                assert denied
+                assert std.sys.Fs.stat(path)?.mode & 0o777 == mode.to_u16() && std.sys.Fs.read(path)? == before
+            }
+            std.sys.set_file_mode(file, 0o600)?
+            open(path)?.close()
         }?
     }
 }
@@ -278,6 +309,14 @@ test "a last line that a crash left with a hole is dropped too, but no other lin
             assert std.sys.Fs.read("table.jsonl")? == whole
         }
         assert damage(std.sys.Fs.read_text("table.jsonl")?.replace("\"action\":3", "\"action\":\0"))? == .Some(2)
+    }
+}
+
+test "an unfinished last line cannot hide a hole in the line before it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        play_round("table.jsonl")?
+        let broken = std.sys.Fs.read_text("table.jsonl")?.replace("\"action\":0", "\"action\":\0")
+        assert damage("${broken}{\"at\":")? == .Some(3)
     }
 }
 
