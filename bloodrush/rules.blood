@@ -1,54 +1,50 @@
-/// A game engine for people, scripts and AI agents.
+/// A game engine for people, scripts, and AI agents.
 namespace bloodrush
 
-/// What each player of a game sees and may do: `P` says who is asking, `V` is what they see, and `A` is an action.
+/// What a player `P` can see in a view `V` and which actions `A` they can take.
 ///
-/// A game is a type that holds its whole state. It implements this and [[Rules]].
+/// Implement this trait on the game state. If Bloodrush runs the game, implement [[Rules]] too.
 pub trait Players<P, V, A> {
     /// Everything that `player` may know, or `.None` if the game has no such player.
     fn view(state: Self, player: P) -> Option<V> from {}
 
-    /// Offers each action open to a player with this view. Neither the offers nor a refusal can give away a hidden
-    /// fact, because the view is all they can depend on.
+    /// Calls `offer` for each action to list in the player's turn. Use only the view to decide what to offer.
     fn choices(view: V, offer: (A) -> ())
 
-    /// Whether the game is over for a player with this view. Whoever is not told waits for a turn that never comes. It
-    /// stops nothing by itself: a game ends when nobody has a choice and nothing is due.
+    /// Tells the player that the game has ended. The rules must also stop accepting actions and scheduling ticks.
     fn over(view: V) -> bool
 
-    /// Whether an action is open that was not offered: a sentence, say, or any of a million numbers. Offer at least one
-    /// all the same, because a player without a choice counts as one who can only watch.
+    /// Accepts actions that are impractical to list, such as free text. `Run.next` and `check` use only listed choices.
     fn also_allows(_view: V, _action: A) -> bool { false }
 
-    /// Whether an answer to the view `asked` still counts for a player who sees `now`. If the two are equal it does.
+    /// Allows an answer after a change of view. The action must still be legal in the current view.
     fn also_stands(_asked: V, _now: V) -> bool { false }
 }
 
-/// What happens in a game.
+/// How actions and scheduled changes affect the game state.
 ///
-/// No rule may read a clock, a file or a random number, because a replay would not come out the same. For chance, keep
-/// a number in the state to seed `std.rand.seeded` with, and draw the next seed from it too.
+/// For replay to work, use only the state and the inputs Bloodrush supplies. For chance, keep a seed in the state
+/// and use `std.rand.seeded` to draw both the result and the next seed.
 pub trait Rules<P, A> {
-    /// Carries out an act that was open to its player.
+    /// Applies an action that Bloodrush has already checked.
     fn step(mut state: Self, act: Act<P, A>)
 
-    /// When the game next changes by itself, unless somebody acts first: a frame, a ripe field, a turn that runs out.
+    /// The time of the next scheduled change, or `.None` if nothing is scheduled.
     fn due(_state: Self) -> Option<Time> { .None }
 
-    /// Makes the change that was due. It must also move `due` on, or the game never gets past this moment and the
-    /// program stops after ten thousand ticks.
+    /// Applies a scheduled change. Schedule the next tick for a later time or clear it to avoid a loop.
     fn tick(mut _state: Self, _at: Time) {}
 }
 
-/// Something that a player did.
+/// An accepted action, the player who took it, and the game time when it took effect.
 @derive(Copy, Eq, Show)
 pub struct Act<P, A> { pub at: Time, pub by: P, pub action: A }
 
-/// How long a game has been going on.
+/// Nanoseconds since the start of a game.
 @derive(Copy, Eq, Ord, Hash, Show, std.Json) @std.Json(transparent)
 pub struct Time { pub ns: u64 = 0 }
 
-/// `wait` later than `time`. A negative wait is none at all, because time never runs backwards here.
+/// Adds `wait` to `time`. A negative wait leaves the time unchanged. Overflow gives the maximum time.
 pub fn Time.after(time: Time, wait: std.time.Duration) -> Time {
     Time { ns: time.ns.saturating_add(std.num.max(wait.ns, 0).to_u64()) }
 }

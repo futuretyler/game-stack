@@ -30,7 +30,6 @@ fn garden(start: toys.Garden = .{}) -> World<toys.Garden, str, toys.Chore>
     World.open("garden.jsonl", start.clone())?
 }
 
-/// Ann does `chore`, whatever she sees.
 fn does(mut world: World<toys.Garden, str, toys.Chore>, move chore: toys.Chore)
     needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, bloodrush.Damaged, bloodrush.Refusal } {
     let turn = world.run()?.look("Ann") ?? { assert false }
@@ -177,7 +176,6 @@ test "a world that nobody visits becomes what it would have been, and nothing is
             for _ in 0..3 { does(mut world, .Water)? }
         }
         let before = std.sys.Fs.read("garden.jsonl")?
-        // The third watering has an hour to go.
         std.sys.Clock.Test.advance(std.time.seconds(2 * 3600 + 1))
         let world = garden()?
         defer world.close()
@@ -237,7 +235,6 @@ test "a wait ends when its player sees something else" {
         assert world.wait("Ann", last, hours(9))?.state().height == 1
         let waited = std.sys.Clock.now()
         assert waited > hours(1).ns.to_u64() && waited < hours(1).ns.to_u64() + 1_000_000_000
-        // Somebody who has not seen that yet does not wait.
         let _ = world.wait("Ann", last, hours(9))?
         assert std.sys.Clock.now() == waited
     }

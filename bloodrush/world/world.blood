@@ -1,12 +1,9 @@
 namespace bloodrush.world
 
-/// A game that outlives its players: a run in a file that any number of processes may share.
+/// A run that processes on one machine share through a file.
 ///
-/// The file holds what the players did, and the system clock does the rest. So a world needs no process of its own:
-/// whoever comes next finds it as it would have become by then.
-///
-/// To act, a process locks the file, reads what is new, adds its line and flushes. Two can never both answer the same
-/// turn. A crash can leave an unfinished last line. Nobody was told about that one, and the next act replaces it.
+/// The file records the start time, initial state, and acts. Each process uses the system clock to catch up
+/// on scheduled ticks. No process needs to stay open between moves.
 pub linear struct World<S, P, A> {
     priv run: bloodrush.Run<S, P, A>
     priv born: std.time.Timestamp
@@ -15,8 +12,8 @@ pub linear struct World<S, P, A> {
     priv lines_read: u64
 }
 
-/// Opens the world at `path`. If there is no such file, begins one there from `start`.
-/// Refuses a file if its permissions let the group or other accounts read or write it.
+/// Opens the world at `path`. Uses `start` only to create a missing file.
+/// Refuses files with group or other read or write permissions.
 pub fn World.open<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json,
@@ -33,19 +30,17 @@ pub fn World.open<
     }
     errdefer std.sys.Fs.close_quiet(move file)
     if std.sys.Fs.stat_fd(file)?.mode & 0o066 != 0 { fail std.sys.io(.Denied, path) }
-    // Without this a power cut could still take the name of a new file, and every act in it.
+    // A power loss could erase the directory entry even if the file contents are on disk.
     std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.parent(path) ?? "."))?
     std.sys.Fs.lock(file, .Shared)?
     let text = finished(file, 0)?
-    // Nobody else has to wait while a long game plays back.
     std.sys.Fs.lock(file, .Unlock)?
     let run: bloodrush.Run<S, P, A> = bloodrush.Run.decode(text)?
     let born = run.born ?? { fail bloodrush.Damaged { line: 1 } }
     World { run, born, file, bytes_read: text.len(), lines_read: std.bytes.count_byte(text, '\n') }
 }
 
-/// Puts a new world at `path`, unless somebody else is quicker. It appears there whole, so a file without a whole first
-/// line is not ours, and nothing ever writes over it.
+/// Link the complete draft into place only if another writer has not already created the world.
 priv fn begin<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json,
@@ -67,7 +62,7 @@ priv fn begin<
     if named is .Err(e) && !(e.kind is .Exists) { fail e }
 }
 
-/// The game as it is now. Reads what others added, and lets the time pass.
+/// Reads new acts and applies ticks due by the current time.
 pub fn World.run<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone,
     P: std.Json,
@@ -86,8 +81,8 @@ pub fn World.run<
     w.run
 }
 
-/// Does `action` if `turn` still stands. Once this returns, the act is safe on the disk. If the disk fails or the
-/// process dies before that, the act may have happened all the same, so look again before you repeat it.
+/// Checks the turn under an exclusive lock and saves the act to disk before returning success.
+/// After a write error or an interrupted call, check the world before retrying. The act may already be there.
 pub fn World.answer<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
@@ -111,8 +106,8 @@ pub fn World.answer<
     w.lines_read += 1
 }
 
-/// Waits until `player` has something to see that is not in `last`, or `patience` runs out. Returns the game as it is
-/// then. There is nothing to wait for once the game is over for them, or if they have acted since `last`.
+/// Returns the current run when the view changes, the player acts elsewhere, the game ends for the player,
+/// or `patience` runs out.
 pub fn World.wait<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone,
     P: std.Json + std.Eq + std.Clone,
@@ -137,7 +132,6 @@ pub fn World.wait<
     w.run
 }
 
-// ponytail: asks for the file's size this often. If many seats wait on one machine, watch the file instead.
 priv const BETWEEN_LOOKS: std.time.Duration = std.time.millis(50)
 
 /// Lets go of the file. Nothing is left to save.

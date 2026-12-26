@@ -108,7 +108,6 @@ test "an engine that keeps its own state can ask whether an answer counts" {
     turn.judge(count, 2)?
     assert (try turn.judge(count, 3)) is .Err(.Illegal)
     count.step(Act { at: at(1), by: 0u8, action: 2u64 })
-    // The other side is to move, and this one sees nothing until then.
     assert look(count, 0u8) is .None
     assert (try turn.judge(count, 2)) is .Err(.Stale)
 }

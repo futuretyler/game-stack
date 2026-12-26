@@ -11,7 +11,7 @@ pub struct Bid { pub count: u8, pub face: u8 }
 @derive(Copy, Eq, Hash, Show, std.Json)
 pub enum Move { Raise { bid: Bid }, Liar }
 
-/// Everything there is.
+/// The full table, including both hidden dice.
 @derive(Copy, Eq, Hash, Show, std.Json)
 pub struct Table {
     pub left: u8
@@ -23,7 +23,7 @@ pub struct Table {
     pub winner: Option<Side> = .None
 }
 
-/// What one side sees.
+/// One side's view of the table.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Seen {
     pub your_die: u8

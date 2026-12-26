@@ -3,10 +3,8 @@ namespace nim
 
 @derive(Copy, Eq, Hash, Show, std.Json) pub enum Side { Left, Right }
 
-/// Everything there is.
 @derive(Copy, Eq, Hash, Show, std.Json) pub struct Pile { pub sticks: u64, pub turn: Side = .Left }
 
-/// What one side sees.
 @derive(Copy, Eq, Show, std.Json) pub struct Seen { pub sticks: u64, pub your_turn: bool }
 
 impl bloodrush.Players<Side, Seen, u64> for Pile {

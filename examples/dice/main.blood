@@ -13,7 +13,6 @@ priv struct Seat {
 
 @derive(Copy, cli.Value) priv enum Who { Person, Script, Agent }
 
-/// Tells an agent how to play.
 priv const HOW: str = """
 Liar's dice for two. Each side hides one die. A bid says that at least `count` of the two dice show `face`.
 On your turn, raise the bid or call `Liar`. Whoever calls wins if the bid is false, and loses if it is true.
@@ -78,7 +77,6 @@ priv fn script(turn: bloodrush.Turn<Side, Seen, Move>) -> Move {
     if turn.choices.contains(bid) { bid } else { turn.choices[turn.choices.len() - 1] }
 }
 
-/// Reads the number of a choice, or `.None` when the person has left.
 priv fn person(turn: bloodrush.Turn<Side, Seen, Move>, mut typed: std.io.StdinLineReader) -> Option<Move>
     needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.io.TooLong } {
     std.sys.Stdio.eprintln(table(turn.view))

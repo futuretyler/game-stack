@@ -1,13 +1,15 @@
 namespace bloodrush
 
-/// Plays a small game through every choice it offers, and counts the states it meets.
+/// Counts the distinct states reachable from `starts` through the choices offered to `players` and scheduled ticks.
 ///
-/// Fails the running test at the first state that breaks `promise`, with the shortest way there. The promise is also
-/// told whether the game is over: nobody has a choice, and nothing is due. Assert the count too, because a choice that
-/// is missing breaks no promise.
+/// Calls `promise` with each state and a flag that is true when nobody in `players` has a listed choice and no tick
+/// is due. In that case, `over` must be true for each of those players with a view.
 ///
-/// It plays nothing that only `also_allows` permits. Acts take no time here: two may share a moment, and time passes
-/// only when something falls due.
+/// If the promise fails, the test reports the shortest path to that state. Assert the count too. A missing choice
+/// can make a state unreachable.
+///
+/// The checker skips unlisted actions that `also_allows` permits. Only ticks advance time. The checker keeps all
+/// visited states in memory and stops if it finds more than a million.
 pub fn check<
     S: Players<P, V, A> + Rules<P, A> + std.Eq + std.Hash + std.Clone + std.Storable,
     P: std.Show + std.Clone,
@@ -22,14 +24,12 @@ pub fn check<
     }
 }
 
-// ponytail: every state stays in memory, so this limits that too. A larger game needs random playouts instead.
 priv const LIMIT: u64 = 1_000_000
 
 @derive(Eq)
 priv enum Flaw {
     Broken { way: str }
     Untold { way: str }
-    /// Something besides the state decides what happens.
     Fickle { way: str }
     Stuck { way: str }
     Endless
@@ -70,12 +70,16 @@ priv fn explore<
         let found = states.values_view()[i]
         let time = found.time
         let acts = open(state, time, players)
-        let over = acts.is_empty() && state.due() is .None
+        let due = state.due()
+        let over = acts.is_empty() && due is .None
         if !promise(state, over) { fail .Broken(way(states, players, found)) }
         if over && !told(state, players) { fail .Untold(way(states, players, found)) }
         for nth in 0..=acts.len() {
-            // The last round is for what is due.
-            let (act, to) = if nth < acts.len() { (acts[nth..=nth], time) } else { (acts[nth..], state.due() ?? time) }
+            let (act, to) = if nth < acts.len() {
+                (acts[nth..=nth], time)
+            } else {
+                (acts[nth..], due ?? { break })
+            }
             let next = after(state, time, act, to)
             let there = Found { time: next.time, from: .Some(i), nth }
             if next.ticks == MAX_TICKS { fail .Stuck(way(states, players, there)) }
@@ -107,7 +111,7 @@ priv fn open<
     acts
 }
 
-/// The moment `to`, after these acts and everything that was due by then. It has [[MAX_TICKS]] if it never ends.
+/// Stop at [[MAX_TICKS]] so the checker can report the path to a stuck tick before `change` traps.
 priv fn after<
     S: Rules<P, A> + std.Clone + std.Storable,
     P,
@@ -136,5 +140,5 @@ priv fn way<
     if steps.is_empty() { "at the start" } else { "after ${std.text.join(steps, ", ")}" }
 }
 
-/// A copy that owes nothing to `x`. Where this is used, Blood 0.0.23 takes a plain `x.clone()` for a borrow.
+/// Blood 0.0.23 treats an inline `x.clone()` as a borrow at these call sites.
 priv fn own<T: std.Clone>(x: T) -> T { x.clone() }

@@ -1,6 +1,6 @@
 namespace bloodrush
 
-/// This line is not what these rules would have written.
+/// The first invalid line, counted from 1. If an open world shrinks, reports the last line already read.
 @derive(Copy, Eq, Show)
 pub struct Damaged { pub line: u64 }
 
@@ -8,11 +8,11 @@ pub struct Damaged { pub line: u64 }
 @derive(Copy, std.Json) priv struct Next<P, A> { at: Time, by: P, action: A }
 @derive(Copy, std.Json) @std.Json(deny_unknown_fields) priv struct Later { at: Time, digest: u32 }
 
-/// The whole run as text: a line of JSON for the start, then one for each act. If time went on after the last act, a
-/// line without an act says until when.
+/// Writes one line of JSON for the start and one for each act. If time advanced after the last act, a final line
+/// records the time.
 ///
-/// Every line ends in a digest of itself and of the state it leads to. The first line also holds a checksum of the
-/// state after all ticks at time zero. A reader can then tell which line first gave a different result.
+/// Each digest covers the line's data and the corresponding state. The first line includes the initial state and
+/// an `after` checksum for the state after all ticks at time zero.
 pub fn Run.encode<
     S: Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json,
@@ -43,8 +43,8 @@ pub fn Run.encode_since<
     text
 }
 
-/// Reads a run back. That takes as long as playing it, so read a stranger's text in a process that you can stop. The
-/// rules judge every act but not the start, so look at a stranger's start too.
+/// Replays a recording and checks every act. The rules do not validate the starting state.
+/// For untrusted input, validate the start separately and decode in a process you can stop.
 pub fn Run.decode<
     S: Players<P, V, A> + Rules<P, A> + std.Json + std.Clone,
     P: std.Json,
@@ -55,7 +55,7 @@ pub fn Run.decode<
     let said: First<S> = std.json.decode_bytes(text[..end]) catch { std.json.Bad => fail Damaged { line: 1 } }
     let born: Option<std.time.Timestamp> = .None
     if said.born is .Some(when) { born = (try std.time.parse_rfc3339(when)).ok() }
-    // Even the start is not played before its line is known to be whole.
+    // Check the first line before running any ticks on potentially damaged data.
     let after = said.after
     if text[..end] != std.bytes.of_str(first(born, said.start, after)) { fail Damaged { line: 1 } }
     let run: Run<S, P, A> = Run.new(move said.start)
@@ -68,8 +68,8 @@ pub fn Run.decode<
     run
 }
 
-/// Plays the lines that another copy of this run has added: all of them, or none if one is damaged. If this copy ran
-/// ahead of them, it goes back first and lets the same time pass after them.
+/// Applies an update from `encode_since`. If a line fails validation, restores the run and reports the line
+/// within the update. If this run was ahead, it returns to its previous time after applying the new acts.
 pub fn Run.extend<
     S: Players<P, V, A> + Rules<P, A> + std.Json + std.Clone,
     P: std.Json,
@@ -93,7 +93,7 @@ pub fn Run.extend<
     }
 }
 
-/// Does what a line says that comes after `known`, if the rules allow it. Returns the line that this run writes for it.
+/// Replay one line and reconstruct it for a byte-for-byte comparison.
 priv fn Run.play<
     S: Players<P, V, A> + Rules<P, A> + std.Json + std.Clone,
     P: std.Json,
@@ -123,7 +123,7 @@ priv fn Run.last_acted<S, P, A>(run: Run<S, P, A>) -> Time {
 
 priv fn just_before(time: Time) -> Time { Time { ns: time.ns - 1 } }
 
-/// Writes lines. The digest needs each state written out, and always doing that in the same room saves time.
+/// Reuse the buffer across lines. Each digest includes the full state as JSON.
 priv struct Pen { room: Vec<u8> = [] }
 
 priv fn checksum<S: std.Json>(state: S) -> u32 { std.hash.crc32c(std.json.encode(state)) }
@@ -141,7 +141,6 @@ priv fn Pen.next<S: std.Json, P: std.Json, A: std.Json>(mut pen: Pen, act: Act<P
 
 priv fn Pen.later<S: std.Json>(mut pen: Pen, m: Moment<S>) -> str { pen.seal("{\"at\":${m.time.ns}", m.state) }
 
-/// Ends a line with the digest of what it says so far and of `state`.
 priv fn Pen.seal<S: std.Json>(mut pen: Pen, said: str, state: S) -> str {
     let end: u64 = 0
     std.Json.to_json(state, mut pen.room, mut end)

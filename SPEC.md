@@ -1,50 +1,104 @@
 # What Bloodrush promises
 
-`blood test --list` prints each behavior of the engine as a sentence, and each sentence is a test. This page has the promises behind them, what the engine asks of you, and its limits.
+A `Run` holds one game in memory. A `Turn` contains the view and choices for one player. A `World` lets processes share a run through a file. The [guide](README.md) shows how to use each one. Run `blood test --list` to see the behaviors that the tests cover.
 
-## The promises
+## Runs and game time
 
-1. **Every way to a moment leads to the same state.** Live play, a replay, a jump to an earlier moment, and a copy in another process all go through one function. Each line of a recording ends in a digest, a checksum of the line and of the state it leads to. A machine that computes something else notices at the first line that differs.
-2. **What a player is told depends only on their view and on what they did.** That holds for the choices, a refusal, and the end of a wait. Change a hidden fact, and they stay the same. An agent is also told how long the game has gone on, in whole seconds.
-3. **An answer counts once, and only while its turn stands.** A turn stands if its player has not acted since and their view is still the same. With `also_stands`, a game can let an answer count although the view has changed.
-4. **A confirmed act is never lost.** A world confirms an act when `answer` returns without an error. The act is on the disk by then, and no crash, kill, or power cut takes it back. If two processes answer the same turn, only the first answer counts. An act that was cut off before that may or may not have happened, so look again before you repeat it.
-5. **A file that these rules would not have written is refused, and left alone.** The error names the first line that is wrong. There are two exceptions. An unfinished last line, or one with a zero byte in it, looks like an act that a crash cut short. A world drops it, and the next act replaces it. The second exception is the start, which is the first state of the game. No rule checks it, and anybody can write a false start with a digest that matches. If you don't trust a file, check its start yourself with `run.at(bloodrush.Time {})`.
-6. **The rules are given no clock, file, network, or random number.** In Blood, the signature of a function names what it needs from the host, and the signatures of `step` and `tick` name nothing. But a few of Blood's functions read a clock without naming it, such as `std.perf.now_ns()`. `bloodrush.check` makes every change twice and compares the two states. It finds a rule that uses such a clock if the states differ.
+Live play, replay, and `run.at(time)` use the same rules. Given the same start and timed actions, deterministic rules produce the same state at the same game time. A tick is a scheduled change that happens without a player action.
 
-## What it asks of you
+- Game time starts at zero. `Run.new` applies any ticks due then. Each accepted action advances time by one nanosecond. The resulting `Act` records the player, action, and time.
+- `advance(to)` processes each scheduled change at its due time. It never moves time backward. An overdue tick runs at the current time.
+- If an act and a tick fall on the same nanosecond, the act goes first. For a timeout at 10 nanoseconds, an action taken at 9 can cancel the timeout. If you call `advance` to reach 10 first, the timeout has already run.
+- `at` leaves the run unchanged. For a future time, it assumes nobody acts. `rewind` discards later acts. Discard outstanding turns after a rewind or restart. A turn has no game identifier.
 
-- **Put everything that affects the result into the state.** That includes the seed for chance. If a player's time can run out, it includes the moment when their turn began.
-- **Say in the view whose turn it is and whether the game is over.** `choices` and `over` have nothing else to go by.
-- **End a game in the rules.** `over` only tells the player. A game has ended when nobody has a choice and nothing is due.
-- **Offer at least one action to a player who may act.** `also_allows` permits actions that are not on the list, such as a sentence. But a player without a choice counts as one who can only watch.
-- **Let `tick` move `due` past the moment it is given, or to `.None`.** The program stops if more than ten thousand ticks fall on one moment. Overdue ticks all fall on one moment too, so don't let `due` begin far in the past.
-- **Use a start, players, and actions that JSON can carry.** It has no NaN, no infinity, and no option inside an option, and Blood reads at most 128 levels of nesting. A world refuses an action that can't be read back. A run finds out when `decode` refuses its recording. But `.Some(.None)`, and `.Some` of a NaN or an infinity, come back as `.None`, often without an error.
-- **Prefer whole numbers.** Two machines, or two versions of Blood, may not agree on the last digit of a sine. The digest shows that they differ, but it can't correct them.
-- **Keep old rules for old recordings.** After a change to the rules, a recording is refused at the first line that comes out differently. Earlier recordings lack the `after` checksum on the first line, so that line cannot detect a change to the result at time zero. What has happened in a world since its last act has no line yet, so new rules change that without an error. Put a version of the rules into the start if you plan to change them.
+### Requirements for replay
+
+Keep everything that affects the result in the state, including the seed for chance and the start time of a timed turn. The rules receive no host services. Avoid functions such as `std.perf.now_ns()` that can still read a clock. Prefer whole numbers when machines must agree exactly.
+
+After a tick, schedule the next change for a later time or return `.None` from `due`. A run stops if more than 10,000 ticks occur at one instant. Overdue ticks count together. An error in a rule, such as an overflow, can stop the program.
+
+## Player views and turns
+
+`view` returns the facts a player may see, or `.None` for an unknown player. The engine uses that view to list choices, check actions, and tell the player whether the game is over. A hidden move by another player cannot invalidate a turn or end a wait on its own.
+
+| Operation | Behavior |
+|---|---|
+| `run.look(player)` | Returns a `Turn` even if the list of choices is empty. Returns `.None` if the player has no view. |
+| `run.act(player, action)` | Applies the action if it is legal in the player's current view. |
+| `run.answer(turn, action)` | Checks the turn and applies the action if it is still legal. |
+| `run.next(players)` | Returns the `Turn` of the first player with a listed choice, or `.None`. |
+
+`answer` returns `Stale` if the player has acted since the turn or no longer has a view. Otherwise, it compares the original view with the current one. A difference gives `Stale` unless `also_stands` allows it. Intermediate views do not matter.
+
+An action that the current view does not allow gives `Illegal`. Neither refusal adds an act.
+
+`also_allows` can permit an unlisted action, such as free text, even when the choice list is empty. Offer at least one choice if `next` must find the player. An empty list can also mean the player must wait for a tick.
+
+`over` tells a player that the game has ended. To end play, stop offering choices, reject unlisted actions, and return `.None` from `due`.
+
+## Recordings
+
+`run.encode()` writes one JSON object per line. The first line holds the start. Each act adds one line. If time advanced after the last act, a final line records the time. A replay computes the ticks again.
+
+Each line ends with a checksum called `digest`. It covers the line's data and the corresponding state. The first line covers the original start and has a separate `after` checksum for the state after all ticks at time zero.
+
+- `Run.decode` checks the lines and replays the actions. `Damaged.line` identifies the first line that fails, starting at 1.
+- `encode_since(n)` supplies the lines a copy needs after its first `n` acts. `extend` accepts the whole update or leaves the run unchanged. It counts error lines from the start of the update.
+
+A checksum can detect a replay difference. It cannot prove who wrote the file or whether the starting state is legal. Validate an unfamiliar start yourself. `run.at(bloodrush.Time {})` shows the state **after** the initial ticks. Decoding runs the rules, so use a process you can stop for untrusted recordings.
+
+### Format and compatibility
+
+Use states, players, and actions that round-trip through JSON. Blood reads up to 128 levels of nesting. Avoid NaN, infinity, and nested options. For example, `.Some(.None)` can return as `.None` without an error. A world refuses an action if its recorded line fails replay.
+
+Keep the rules that wrote each recording. No checksum covers ticks since the last recorded line. New rules can change the state those ticks produce without triggering an error. Store a rule version in the start if your rules will change.
+
+Bloodrush reads earlier Blood recordings that lack `after`. Those files cannot detect a different result at time zero on the first line. Update all processes that share a world before creating a file with `after`. Older readers reject that field.
+
+## Shared worlds
+
+`World.open(path, start)` uses `start` only when it creates a file. Opening an existing world replays the file from the beginning. Each call to `world.run()` reads new acts and advances the game to the elapsed time on the system clock.
+
+### Files and access
+
+- Use a writable file on a local disk that supports locks and hard links. Only Bloodrush may write to it. To read a finished recording, use `Run.decode`. To create a world from a run, set `run.born` before encoding it.
+- The file contains every player's secrets. `World.open` rejects group or other read or write permission bits. Keep the file private after opening it and check separate access control lists.
+- Any process with access to the world can act for any player. For remote play, authenticate players on the machine that owns the file and send each player only their turn. Keep the recording away from browsers and agents that must not see hidden state.
+
+### Answers and recovery
+
+`world.answer` locks the file, reads other writers' acts, and checks the answer against the current state. Only one answer to a turn can succeed. Success means the act is on stable storage. If the process stops or a write fails before confirmation, check the world before retrying. The act may already be there.
+
+A world ignores an unfinished last line or a last line that contains a zero byte. The next successful write replaces that line. A damaged first line prevents the world from opening. Other invalid lines cause an error and leave the file intact.
+
+An open world detects a shorter file but cannot identify the missing line. It does not reread old lines or detect a replacement file at the same path. A crash during creation can leave a draft such as `.table.jsonl.blood-tmp-123-1`. Once the writer has stopped, you can remove its draft.
+
+### Time and waiting
+
+`world.wait` returns when the view changes, the player acts elsewhere, the game ends for that player, or the wait expires. Bloodrush does not act for absent players. Schedule a timeout if other players need to move on.
+
+A world must process every missed tick. A clock that jumps ahead can advance the run too far. Turning the clock back cannot undo an act. The time a reply takes can reveal hidden activity.
+
+## Agent seats
+
+An agent sees its player's turn and elapsed game time. The `now` field is in nanoseconds, rounded down to a whole second. Use the latest `turn` number from the same session. An act by another client for the same player invalidates the old number even if the view stays the same.
+
+A seat handles one call at a time. The requested wait is capped at 50 seconds. A file lock can delay the reply further. If `act` returns a `warning`, the action counted but the view may be stale. Call `look` before acting again.
 
 ## Engines that keep their own state
 
-Such an engine implements `Players` and asks with `bloodrush.look`. These rules are for its side.
+Implement `Players` and call `bloodrush.look` with the current state. Give the player only the resulting turn. Check the answer with `turn.judge` immediately before your engine applies it.
 
-1. Show the turn, and nothing else, to whoever decides. It holds the player, their view, and their choices.
-2. An answer changes nothing until your engine carries it out.
-3. Ask `turn.judge` right before that, with the state as it is by then. It refuses an answer that came too late, and an action that is no longer open.
-4. Use a turn once, and drop it on a restart. `judge` compares views, so it can't tell a second answer from the first if the player sees no difference.
-5. Set your own time limit, and decide what happens without an answer.
+`judge` checks the view and the action. It has no act history. Your engine must enforce one answer per turn, discard old turns on restart, and handle timeouts.
 
-## Limits
+## The rule checker
 
-- **How long a reply takes is not a secret.** The more happens out of a player's sight, the longer the next reply can take. If you seat strangers and that matters, make your program take the same time for every reply.
-- **A recording holds every hidden fact.** When a world opens, it checks the file's permission bits. It refuses group or other read or write access. Keep the file private after opening it and check any separate access control lists yourself. An agent that runs under the owner's account can read the file too. A web page that keeps a recording shows it to whoever opens the page.
-- **A world lives on one machine.** Processes share it through file locks, and the engine needs a hard link to begin a new world. So keep the file on a local disk. A world lets any process that opens it act for any player. To seat somebody elsewhere, run a program next to the file that checks who they are and sends them only their own turn.
-- **Nobody plays for a player who is away.** Let `due` end their turn if the others should not have to wait.
-- **A world trusts the system clock.** If somebody acts while the clock is ahead, or looks then and acts later, the game keeps that time until the clock has caught up.
-- **Opening a world plays it from the start.** A world that ticks sixty times a second also has to make up for every tick that nobody saw.
-- **Nothing else may write to the file.** A process that has it open notices when a new line is wrong. It also notices when the file gets shorter, but it can't say which line is missing. It doesn't read old lines again, and it can't tell that another file has taken the name.
-- **A process killed while it begins a world can leave a draft in the same folder.** The name looks like `.table.jsonl.blood-tmp-123-1`. You can delete it.
-- **A world needs a file it can write.** Read a finished one with `bloodrush.Run.decode`. A recording can become a world only if you set `run.born` before you encode it.
-- **A turn doesn't know which game it came from.** Drop old turns when you begin a new game or call `run.rewind`. After that, an old answer can count, or be refused, for no reason that its player can see.
-- **A mistake in your rules stops the program.** If `step` or `tick` fails, such as on an overflow, the file of a world stays as it was. Correct the rule, and the world goes on.
-- **An agent's seat does one thing at a time.** While it waits, for up to 50 seconds, it hears nothing else from the client.
-- **`bloodrush.check` is for small games.** It keeps each state in memory and gives up at a million. It doesn't try what only `also_allows` permits, and acts take no time in it.
-- **Blood decides where this runs.** That is macOS 15 or later on Apple Silicon, and Linux on x86-64 and arm64. The core, `bloodrush`, also runs as WebAssembly.
+`bloodrush.check` visits distinct states reachable through listed choices and scheduled ticks. It checks each transition twice and reports a difference if the two results disagree. Only ticks advance time.
+
+The checker treats a state as final when no supplied player has a listed choice and nothing is due. The test fails if `over` is false for any of those players who has a view in that state.
+
+The checker stores each state in memory. It stops above one million states and reports a stuck tick at 10,000 ticks in one instant. Test unlisted actions and exact deadlines separately.
+
+## Platforms
+
+The native builds target macOS 15 or later on Apple Silicon and Linux on x86-64 or arm64. The core also runs as WebAssembly. See [Blood's build requirements](https://github.com/anomalyco/blood/tree/v0.0.23#get-started).

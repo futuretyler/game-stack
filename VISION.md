@@ -1,14 +1,14 @@
 # Bloodrush vision
 
-Bloodrush is a composable, agent-native game engine. A person, a script, and an AI agent can play in the same game. The rules don't know which of them is playing. A game can run without AI, and without a display.
+A person, a script, and an AI agent can play the same game under the same rules. In [liar's dice](examples/dice), each player sees one die and the current bid. A bid by Left is legal or illegal regardless of who controls Left.
 
 ## One owner of the state
 
-A game defines its state and its rules. One system checks each action against the state as it is now, and carries it out if the action is open to that player.
+Each game defines its state and rules. One engine checks actions and changes the state.
 
-With Bloodrush as the engine, live play and replay use the same function. You can stop at any moment, look at the state, and try another action from there. The start and the acts hold everything that affects the result.
+When Bloodrush runs the game, live play and replay use the same function. The starting state, the timed actions, and the rules determine the state at any moment. You can return to an earlier turn and try a different move.
 
-An engine that keeps its own state can use Bloodrush to ask a player. Bloodrush shows the player their view and judges the answer. The other engine makes the final check and applies the action.
+When another engine runs the game, Bloodrush can still show a player their choices and check their answer. That engine decides when to accept the answer and applies the action.
 
 ## What belongs in Bloodrush
 
@@ -18,26 +18,28 @@ Build a new simulation in the game first. Move a part into Bloodrush only if you
 - Can you explain its purpose without referring to the original game or its rules?
 - Can you test it with a small, unrelated game in [`tests/toys`](tests/toys)?
 
-For example, Bloodrush calls `tick` when a change is due. The [garden game](tests/toys/garden.blood) decides when the garden grows and how much water it uses.
+Bloodrush calls `tick` when a change is due. The [garden game](tests/toys/garden.blood) decides when the garden grows and how much water it uses.
 
-## Everyone sees only their own view
+## Each player gets a separate view
 
-Each player gets the facts their view shows, and choices worked out from that view alone. The function that lists the choices never receives the state, so a list can't give away a hidden fact. A refusal and the end of a wait give nothing away either.
+In liar's dice, suppose you could bid only on numbers that appear on the table. If you rolled a two and could bid on a five, you would know the other die was a five.
 
-## Worlds that go on without you
+Bloodrush gives `choices` only the player's view. The same view must yield the same choices, even when the hidden die changes.
 
-A player can leave a world and come back to find that time has passed and others have acted. Nobody has to keep the world running. It is a file that holds what the players did. Whoever opens it next works out from the rules what happened by itself since then.
+A hidden move by another player must also leave your turn valid and let you keep waiting for a visible change.
 
-Any number of processes can share a world. Each action is checked against what every other process has done. An act is confirmed only once it is safe on the disk.
+## A shared game can run without a server
+
+A world stores the start time, the initial state, and the players' actions in a file. When a process reads the world, it applies the changes due since the last action. A turn can expire even if every player has closed the game.
+
+Processes take turns writing to the file. Each writer checks the answer against the latest state and saves the action before it confirms success.
 
 ## Independent parts
 
-The core has no dependencies and is granted no access to the host. The shared world and the agent's seat are packages of their own. The core works without them, and a world works without the seat.
+The core has no package dependencies and needs no access to the host. A game can run without a display. The application controls the clock, input, and display.
 
-- A recording needs only the rules to play again.
-- A display reads the state and can't change it.
-- An application chooses where its files go, how time passes in a run, and who plays.
+The `bloodrush.world` package adds the shared file. The `bloodrush.mcp` package lets an agent play one seat in a world. A local game needs neither package.
 
-Bloodrush borrows [Rat Stack's removal test](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md). Remove a part and verify that the remaining parts still work and the removed behavior is gone.
+Bloodrush uses [Rat Stack's removal test](https://github.com/joelhooks/rat-stack/blob/main/SPEC.md#l6-cartridge-isolation-and-two-part-removal). When you remove a part, verify that the remaining parts work and that the removed behavior is gone.
 
-See [what the engine promises](SPEC.md) and [how to use it](README.md).
+See [how to use Bloodrush](README.md) and [what the engine promises](SPEC.md).

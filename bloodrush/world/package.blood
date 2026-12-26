@@ -1,4 +1,4 @@
-/// Games that outlive their players: a run in a file that any number of processes may share.
+/// A run that processes on one machine share through a file.
 Package {
     name: "bloodrush.world"
     version: "0.1.0"

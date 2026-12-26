@@ -1,17 +1,14 @@
 namespace nim
 
-test "a game of nim" {
+test "a Nim turn accepts only one answer" {
     let run: bloodrush.Run<Pile, Side, u64> = bloodrush.Run.new(Pile { sticks: 6 })
     run.act(.Left, 2)?
     let turn = run.look(.Right) ?? { assert false }
     assert turn.view == Seen { sticks: 4, your_turn: true }
     assert turn.choices == [1, 2, 3]
     run.answer(turn, 3)?
-    // The same answer again comes too late.
     assert (try run.answer(turn, 3)) is .Err(.Stale)
-    // Any earlier moment is still there. Each act took a nanosecond.
     assert run.at(bloodrush.Time { ns: 1 }).sticks == 4
-    // The whole run as text, and back.
     let copy: bloodrush.Run<Pile, Side, u64> = bloodrush.Run.decode(run.encode())?
     assert copy.state() == run.state()
 }

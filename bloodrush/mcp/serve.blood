@@ -2,7 +2,6 @@ namespace bloodrush.mcp
 
 priv struct Seat<P, V, A> {
     player: P
-    /// What the client was shown last.
     turn: Option<bloodrush.Turn<P, V, A>> = .None
     /// Goes up when the player acts or has something new to see. It must not go up otherwise, because that would give
     /// away that something happened out of its sight.
@@ -17,7 +16,6 @@ priv struct Act<A> { turn: u64, action: A, wait: u64 = 0 }
 
 priv enum Outcome { Looked, Acted { wait: u64 }, Refused { why: str } }
 
-/// What both tools return.
 @derive(std.Json)
 priv struct Seen {
     @std.Json(omit_empty) refused: Option<str> = .None
@@ -94,7 +92,6 @@ pub fn serve<
     }
 }
 
-/// A refusal shows the game too, so that the next call can be right.
 priv fn Seat.reply<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
@@ -120,8 +117,7 @@ priv fn Seat.reply<
             }
         }
     } catch {
-        // The seat stays. The client can say what is wrong, and somebody may put it right. It is not told which line,
-        // because that would give away how many acts it has not seen.
+        // The line number would reveal how many acts the player has not seen.
         bloodrush.Damaged { .. } => .Some("The game's file is damaged. This is an old view, and nobody can play on.")
         e => .Some("The game's file is out of reach: $e. This is an old view, so look again before you act.")
     }
@@ -136,7 +132,6 @@ priv fn Seat.reply<
     mcp.Tool.Result { content: [.Text(seen.as_str().to_owned())], structured: .Some(seen), status }
 }
 
-/// Does what a call asks, or says why not.
 priv fn Seat.follow<
     S: bloodrush.Players<P, V, A> + bloodrush.Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json + std.Eq + std.Clone,
@@ -201,7 +196,6 @@ priv fn Seat.act<
     seat.number += 1
 }
 
-/// A player whom the game does not know has no view.
 priv fn Seat.seen<P, V: std.Json, A: std.Json>(seat: Seat<P, V, A>) -> Seen {
     let (view, choices, over) = match seat.turn {
         .Some(turn) => (std.json.encode(turn.view), std.json.encode(turn.choices), turn.over)

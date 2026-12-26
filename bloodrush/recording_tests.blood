@@ -132,7 +132,6 @@ test "lines out of order are found" {
     let copy = read(run.encode())?
     assert (try copy.extend(run.encode_since(7))) is .Err(Damaged { line: 1 })
     assert copy.acts() == run.acts()
-    // A line without an act must not take the act before it along.
     let slow = table()
     slow.advance(at(2))
     let quiet = slow.encode_since(0)
@@ -217,7 +216,6 @@ test "news with a damaged line changes nothing, and can be heard again" {
     theirs.advance(at(3))
     let news = ours.encode_since(1)
     let bad = news.replace("\"at\":5,\"by\":\"Left\",\"action\":3", "\"at\":5,\"by\":\"Left\",\"action\":1")
-    // The last one lacks only the end of its last line.
     for (text, line) in [(bad, 4u64), (news.replace("}\n", "}"), 1), (news[..news.len() - 1].clone(), 7)] {
         assert (try theirs.extend(text)) is .Err(Damaged { line: found }) && found == line
         assert theirs.acts().len() == 1 && theirs.now() == at(3) && theirs.state() == ours.at(at(1))

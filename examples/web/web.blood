@@ -21,8 +21,11 @@ pub fn nim_play(question: [u8], mut out: [u8]) -> u32 {
 
 priv fn play(question: [u8]) -> Told fails { std.json.Bad, bloodrush.Damaged, bloodrush.Refusal } {
     let asked: Asked = std.json.decode_bytes(question)?
-    let run: bloodrush.Run<nim.Pile, nim.Side, u64> = bloodrush.Run.new(nim.Pile { sticks: 21 })
-    if asked.recording is .Some(text) { run = bloodrush.Run.decode(text)? }
+    let run: bloodrush.Run<nim.Pile, nim.Side, u64> = if asked.recording is .Some(text) {
+        bloodrush.Run.decode(text)?
+    } else {
+        bloodrush.Run.new(nim.Pile { sticks: 21 })
+    }
     if asked.take is .Some(n) { run.act(asked.side, n)? }
     let turn = run.look(asked.side) ?? { fail bloodrush.Refusal.Illegal }
     Told { recording: run.encode(), view: turn.view, choices: turn.choices.clone(), over: turn.over }

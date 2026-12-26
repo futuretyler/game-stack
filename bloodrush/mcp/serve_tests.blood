@@ -37,7 +37,6 @@ fn request(method: str, params: str) -> str {
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$method\",\"params\":$params}\n"
 }
 
-/// What another process does.
 @derive(Copy) enum Deed { RightBids, SamePlayerActs, FileSpoils }
 
 /// A clock that moves only while the seat waits. During wait number `n`, somebody else does `deed`.
@@ -73,7 +72,6 @@ fn play_elsewhere<
     world.answer(turn, turn.choices[0])?
 }
 
-/// Adds a line to the world's file that no game would write.
 fn spoil() needs { std.sys.Fs } fails { std.sys.IoError } {
     let file = std.sys.Fs.open("world.jsonl", .ReadWrite)?
     defer std.sys.Fs.close_quiet(move file)
@@ -104,7 +102,6 @@ test "an agent that waits is answered once another process has moved" {
         let said = talk(toys.Table.deal(4), toys.Side.Left, [("look", r#"{"wait":50}"#), act.clone(), act])?
         let seen = r#"{"turn":4,"view":{"hand":7,"bid":null,"scores":[1,0]},"choices":[0,1,2],"over":false,"now":0}"#
         assert said[1] == seen && seconds() == 0.6
-        // The same call again answers a turn that is over.
         assert said[2].starts_with(r#"{"refused":"That turn is over"#) && said[2].ends_with(seen[1..])
     }
 }
