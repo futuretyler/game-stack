@@ -139,6 +139,3 @@ priv fn way<
     steps.reverse()
     if steps.is_empty() { "at the start" } else { "after ${std.text.join(steps, ", ")}" }
 }
-
-/// Blood 0.0.23 treats an inline `x.clone()` as a borrow at these call sites.
-priv fn own<T: std.Clone>(x: T) -> T { x.clone() }

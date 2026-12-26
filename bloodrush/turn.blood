@@ -35,6 +35,9 @@ pub fn look<S: Players<P, V, A>, P, V, A: std.Clone + std.Storable>(state: S, mo
     .Some(Turn { player, view, choices, over, acts_before: 0 })
 }
 
+/// Blood 0.0.23 treats inline clones of offered choices and visited states as borrows.
+priv fn own<T: std.Clone>(x: T) -> T { x.clone() }
+
 /// Checks the current view and action without changing the state. An external engine must prevent duplicate answers.
 /// `Run.answer` checks the player's act history before it calls this method.
 pub fn Turn.judge<
