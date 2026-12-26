@@ -10,6 +10,16 @@ With Bloodrush as the engine, live play and replay use the same function. You ca
 
 An engine that keeps its own state can use Bloodrush to ask a player. Bloodrush shows the player their view and judges the answer. The other engine makes the final check and applies the action.
 
+## What belongs in Bloodrush
+
+Build a new simulation in the game first. Move a part into Bloodrush only if you can answer yes to all three questions.
+
+- Would that part help another game with a completely different setting?
+- Can you explain its purpose without referring to the original game or its rules?
+- Can you test it with a small, unrelated game in [`tests/toys`](tests/toys)?
+
+For example, Bloodrush calls `tick` when a change is due. The [garden game](tests/toys/garden.blood) decides when the garden grows and how much water it uses.
+
 ## Everyone sees only their own view
 
 Each player gets the facts their view shows, and choices worked out from that view alone. The function that lists the choices never receives the state, so a list can't give away a hidden fact. A refusal and the end of a wait give nothing away either.

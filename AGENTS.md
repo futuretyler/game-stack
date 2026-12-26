@@ -14,6 +14,7 @@ Read the [vision](VISION.md) and [what the engine promises](SPEC.md) before you 
 | [`tests/race`](tests/race) | A program that kills writers at work |
 
 - Keep application rules, assets, and file formats outside the engine. Use the neutral games in tests.
+- Before you move simulation code from a game into Bloodrush, check [all three conditions](VISION.md#what-belongs-in-bloodrush).
 - Change a state in one place only: `change` in [`bloodrush/run.blood`](bloodrush/run.blood). Live play and replay both go through it.
 - Keep clocks, files, and processes out of `bloodrush`. Its manifest allows none, but nothing stops a call to `std.perf.now_ns()`.
 - Check external data where it enters. Give a player only their view and the choices that follow from it.
