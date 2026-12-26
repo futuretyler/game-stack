@@ -4,22 +4,22 @@ namespace bloodrush
 @derive(Copy, Eq, Show)
 pub struct Damaged { pub line: u64 }
 
-@derive(std.Json) priv struct First<S> { born: Option<str>, start: S }
+@derive(std.Json) priv struct First<S> { born: Option<str>, start: S, after: Option<u32> }
 @derive(Copy, std.Json) priv struct Next<P, A> { at: Time, by: P, action: A }
 @derive(Copy, std.Json) @std.Json(deny_unknown_fields) priv struct Later { at: Time, digest: u32 }
 
 /// The whole run as text: a line of JSON for the start, then one for each act. If time went on after the last act, a
 /// line without an act says until when.
 ///
-/// Every line ends in a digest of itself and of the state it leads to, and a reader accepts a line only if it would
-/// have written the same one. So it learns the first line where a damaged copy, a changed rule or another machine stops
-/// agreeing with it.
+/// Every line ends in a digest of itself and of the state it leads to. The first line also holds a checksum of the
+/// state after all ticks at time zero. A reader can then tell which line first gave a different result.
 pub fn Run.encode<
     S: Rules<P, A> + std.Json + std.Clone + std.Storable,
     P: std.Json,
     A: std.Json,
 >(run: Run<S, P, A>) -> str {
-    "${first(run.born, run.marks[0].state)}\n${run.encode_since(0)}"
+    let after = if run.now.time.ns == 0 { checksum(run.now.state) } else { checksum(run.at(Time {})) }
+    "${first(run.born, run.marks[0].state, .Some(after))}\n${run.encode_since(0)}"
 }
 
 /// The lines that a copy of this run still needs when it has the first `n` acts.
@@ -56,8 +56,13 @@ pub fn Run.decode<
     let born: Option<std.time.Timestamp> = .None
     if said.born is .Some(when) { born = (try std.time.parse_rfc3339(when)).ok() }
     // Even the start is not played before its line is known to be whole.
-    if text[..end] != std.bytes.of_str(first(born, said.start)) { fail Damaged { line: 1 } }
+    let after = said.after
+    if text[..end] != std.bytes.of_str(first(born, said.start, after)) { fail Damaged { line: 1 } }
     let run: Run<S, P, A> = Run.new(move said.start)
+    // Older recordings have no digest of what happened at time zero.
+    if after is .Some(expected) {
+        if expected != checksum(run.now.state) { fail Damaged { line: 1 } }
+    }
     run.born = born
     run.extend(text[end + 1..]) catch { Damaged { line } => fail Damaged { line: line + 1 } }
     run
@@ -121,10 +126,13 @@ priv fn just_before(time: Time) -> Time { Time { ns: time.ns - 1 } }
 /// Writes lines. The digest needs each state written out, and always doing that in the same room saves time.
 priv struct Pen { room: Vec<u8> = [] }
 
-priv fn first<S: std.Json>(born: Option<std.time.Timestamp>, start: S) -> str {
+priv fn checksum<S: std.Json>(state: S) -> u32 { std.hash.crc32c(std.json.encode(state)) }
+
+priv fn first<S: std.Json>(born: Option<std.time.Timestamp>, start: S, after: Option<u32>) -> str {
     let pen = Pen {}
     let date = if born is .Some(when) { "\"born\":\"${std.time.format_rfc3339(when)}\"," } else { "" }
-    pen.seal("{$date\"start\":${std.json.encode(start)}", start)
+    let result = if after is .Some(digest) { ",\"after\":$digest" } else { "" }
+    pen.seal("{$date\"start\":${std.json.encode(start)}$result", start)
 }
 
 priv fn Pen.next<S: std.Json, P: std.Json, A: std.Json>(mut pen: Pen, act: Act<P, A>, state: S) -> str {

@@ -83,6 +83,8 @@ Show a turn to whoever needs time to decide, and pass it back with their answer.
 
 `at` also takes a time to come. It returns the state as it will be if nobody acts. `rewind` goes back to a moment, so that the game can go on from there in another way. `encode_since` and `extend` bring a copy in another process up to date.
 
+New recordings include `after` on the first line. It checks the state after everything due at time zero has happened. Bloodrush still reads earlier Blood recordings. Update every player that shares a world before you create a new one, because older versions cannot read the new first line.
+
 This plays on for as long as somebody has a choice. Here `decide` is a function of your own.
 
 ```rust
@@ -170,6 +172,8 @@ pub fn main() needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, blood
 
 `wait` returns when Left sees something new, or after a minute. `answer` returns when the act is safe on the disk. It fails with `Stale` if Left has acted since or now sees something else. The loop then looks again.
 
+Keep the file private. If the group or other accounts have read or write permission, `World.open` returns `Denied` and leaves the file alone. For a recording you own, `chmod 600 nim.jsonl` gives only the owner read and write permission.
+
 If the file is damaged or out of reach, the program ends with an error. To say which line or file it is, catch `bloodrush.Damaged` and `std.sys.IoError`, as [liar's dice](examples/dice/main.blood) does.
 
 There is no server to run. The file holds when the game began and what the players did. Whoever opens it next works out what happened by itself since then. Leave a game for a week, and a week has passed in it.
@@ -186,7 +190,9 @@ config.instructions = .Some("Take one to three sticks. Whoever takes the last on
 bloodrush.mcp.serve(mut world, Side.Right, move config)?
 ```
 
-The server gives an agent the instructions, its view, and its choices. It also says whether the game is over and how long it has gone on. If an action is refused, the agent learns why.
+The server gives an agent the instructions, its view, and its choices. It also says whether the game is over and how long it has gone on. Use the latest `turn` number. If another client acts for the same player, the old number expires even if the view stays the same.
+
+If the server refuses an action, `refused` says why. If the server saves the action but cannot refresh the view, `act` succeeds with a `warning`. Call `look` again. Do not repeat the action.
 
 Liar's dice has such a seat built in. This gives Claude Code the right side of a new table, and you the left.
 

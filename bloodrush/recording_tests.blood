@@ -24,7 +24,7 @@ test "a recording is a line for the start, one for each act, and one for the tim
     run.act("Ann", .Water)?
     run.act("Ben", .Say("Thanks."))?
     run.advance(at(3).after(toys.HOUR))
-    assert run.encode() == r#"{"start":{"height":0,"water":0,"since":0,"said":[]},"digest":2989301306}
+    assert run.encode() == r#"{"start":{"height":0,"water":0,"since":0,"said":[]},"after":227953535,"digest":2136204967}
 {"at":1,"by":"Ann","action":"Water","digest":719111791}
 {"at":2,"by":"Ben","action":{"Say":{"text":"Thanks."}},"digest":610231740}
 {"at":3600000000003,"digest":3948438830}
@@ -38,6 +38,46 @@ test "a recording holds what happened after the last act" {
     let copy: Run<toys.Garden, str, toys.Chore> = Run.decode(run.encode())?
     assert copy.now() == run.now() && copy.state() == run.state()
     assert copy.state().height == 1
+}
+
+/// The same fuse, but the timer cuts it even if nobody lit it.
+@derive(Copy, std.Json) @std.Json(transparent)
+struct SafeFuse { fuse: Fuse }
+
+impl Players<u8, Fuse, Deed> for SafeFuse {
+    fn view(safe: SafeFuse, who: u8) -> Option<Fuse> { safe.fuse.view(who) }
+    fn choices(seen: Fuse, offer: (Deed) -> ()) { Players.choices<Fuse>(seen, offer) }
+    fn over(seen: Fuse) -> bool { Players.over<Fuse>(seen) }
+}
+
+impl Rules<u8, Deed> for SafeFuse {
+    fn step(mut safe: SafeFuse, act: Act<u8, Deed>) { safe.fuse.step(act) }
+    fn due(safe: SafeFuse) -> Option<Time> { if safe.fuse.cut { .None } else { .Some(safe.fuse.blows) } }
+    fn tick(mut safe: SafeFuse, _at: Time) { safe.fuse.cut = true }
+}
+
+test "the first line catches a tick that turns out differently at time zero, even without an act" {
+    let run: Run<Fuse, u8, Deed> = Run.new(Fuse { blows: at(0) })
+    let text = run.encode()
+    assert text.lines().len() == 1 && run.state().blown == .Some(at(0))
+    let copy: Run<Fuse, u8, Deed> = Run.decode(text)?
+    assert copy.state() == run.state() && copy.encode() == text
+    assert (try Run.decode<SafeFuse, u8, Fuse, Deed>(text)) is .Err(Damaged { line: 1 })
+}
+
+test "the first line catches a new rule that adds a tick at time zero" {
+    let run: Run<Fuse, u8, Deed> = Run.new(Fuse { blows: at(0), lit: false })
+    assert (try Run.decode<SafeFuse, u8, Fuse, Deed>(run.encode())) is .Err(Damaged { line: 1 })
+    run.advance(at(1))
+    assert (try Run.decode<SafeFuse, u8, Fuse, Deed>(run.encode())) is .Err(Damaged { line: 1 })
+}
+
+test "a recording from before the first tick was checked still plays" {
+    let old = r#"{"start":{"blows":0,"lit":true,"cut":false,"blown":null},"digest":1694741421}
+"#
+    let run: Run<Fuse, u8, Deed> = Run.decode(old)?
+    assert run.state().blown == .Some(at(0))
+    assert (try Run.decode<SafeFuse, u8, Fuse, Deed>(run.encode())) is .Err(Damaged { line: 1 })
 }
 
 test "what an act sets off belongs to its line" {
@@ -132,7 +172,10 @@ test "a recording may say when the game began" {
     let run: Run<toys.Garden, str, toys.Chore> = Run.new(toys.Garden {})
     run.born = .Some(std.time.Timestamp { ns: 1_798_146_300_500_000_000 })
     let start = r#""start":{"height":0,"water":0,"since":0,"said":[]}"#
-    assert run.encode() == "{\"born\":\"2026-12-24T21:05:00.5Z\",$start,\"digest\":608843271}\n"
+    let first = "{\"born\":\"2026-12-24T21:05:00.5Z\",$start"
+    assert run.encode() == "$first,\"after\":227953535,\"digest\":3135197120}\n"
+    let old: Run<toys.Garden, str, toys.Chore> = Run.decode("$first,\"digest\":608843271}\n")?
+    assert old.born == run.born && old.encode() == run.encode()
     let copy: Run<toys.Garden, str, toys.Chore> = Run.decode(run.encode())?
     assert copy.born == run.born
 }
